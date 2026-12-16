@@ -1,0 +1,95 @@
+name: Windows test build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths-ignore: ['**.md']
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos lib test
+      - name: Unit tests
+        run: flutter test test/core_test.dart
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value)
+          "version=$ver-test${{ github.run_number }}" >> $env:GITHUB_OUTPUT
+      - name: Build Windows release
+        run: flutter build windows --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=${{ steps.v.outputs.version }}
+      - name: Bundle Visual C++ runtime next to the app
+        shell: pwsh
+        run: |
+          $rel = "build\windows\x64\runner\Release"
+          foreach ($d in "msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll") { Copy-Item "$env:WINDIR\System32\$d" $rel -Force }
+          Get-ChildItem $rel -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $lang = "${env:ProgramFiles(x86)}\Inno Setup 6\Languages\Arabic.isl"
+          if (-not (Test-Path $lang)) {
+            Write-Host "Arabic.isl not found; installer UI will be English"
+            $f = "windows\installer\litigation_assistant.iss"
+            $c = Get-Content $f -Encoding UTF8 | Where-Object { $_ -notmatch 'Arabic.isl' }
+            [IO.File]::WriteAllLines((Resolve-Path $f), $c, (New-Object Text.UTF8Encoding $true))
+          }
+      - name: Build Setup
+        shell: pwsh
+        run: |
+          $name = "Litigation-Assistant-v${{ steps.v.outputs.version }}-Setup"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.v.outputs.version }}" "/DOutName=$name" windows\installer\litigation_assistant.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem build\installer | Select-Object Name, Length
+      - name: Smoke test (silent install, run, screenshot, uninstall)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem build\installer\*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Litigation Assistant\litigation_assistant.exe"
+          Write-Host "Installed: $(Test-Path $exe)"
+          if (-not (Test-Path $exe)) { exit 1 }
+          $p = Start-Process $exe -PassThru
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($t in 2, 8) {
+            Start-Sleep -Seconds $t
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\windows-after-$($t)s.png")
+          }
+          $alive = -not $p.HasExited
+          Write-Host "Running after 10s: $alive"
+          Write-Host "D: folders:"; Get-ChildItem D:\ -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.Name)" }
+          if ($alive) { Stop-Process $p.Id -Force }
+          Start-Process "$env:LOCALAPPDATA\Programs\Litigation Assistant\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          Write-Host "Uninstalled: $(-not (Test-Path $exe))"
+          if (-not $alive) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Litigation-Assistant-v${{ steps.v.outputs.version }}-Setup
+          path: build/installer/*.exe
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-shots
+          path: shots/
+          if-no-files-found: ignore

@@ -1,0 +1,176 @@
+import 'package:intl/intl.dart' as intl;
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../core/models.dart';
+import 'case_screen.dart';
+import 'common.dart';
+import 'theme.dart';
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key, required this.onNavigate});
+  final ValueChanged<int> onNavigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final hour = DateTime.now().hour;
+    final greet = hour < 12 ? 'صباح الخير' : 'مساء الخير';
+    final who = app.settings.letterhead.sigName1.replaceFirst(RegExp(r'^\s*(أ|د|م)\s*/\s*'), '').trim().split(RegExp(r'\s+')).first;
+    final noTemplates = !app.storage.hasTemplate(MemoKind.petitionReply);
+    return PageFrame(
+      title: who.isEmpty ? greet : '$greet، أستاذ $who',
+      subtitle: 'مكتبك القانوني: ملفات الدعاوى ومكتبة الدفوع والمذكرات في مكان واحد على جهازك',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (noTemplates)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: LuxCard(
+              highlight: true,
+              child: Row(children: [
+                const Icon(Icons.inventory_2_outlined, color: Lux.goldLight, size: 30),
+                const SizedBox(width: 16),
+                const Expanded(
+                  child: Text(
+                    'ابدأ باستيراد «حزمة البداية»: فيها قالب مذكرتك المعتمد ومكتبة الدفوع الأولى. بدونها لا يمكن إنشاء ملف Word.',
+                    style: TextStyle(height: 1.7),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton(onPressed: () => onNavigate(4), child: const Text('فتح الإعدادات')),
+              ]),
+            ),
+          ),
+        Row(children: [
+          Expanded(child: _Stat(label: 'الدعاوى', value: app.cases.length, icon: Icons.folder_copy_outlined)),
+          const SizedBox(width: 16),
+          Expanded(child: _Stat(label: 'دفوع في المكتبة', value: app.library.length, icon: Icons.menu_book_outlined)),
+          const SizedBox(width: 16),
+          Expanded(child: _Stat(label: 'مذكرات أُنجزت', value: app.memosCount(), icon: Icons.description_outlined)),
+        ]),
+        const SizedBox(height: 26),
+        const SectionLabel('ابدأ عملاً جديداً'),
+        Row(children: [
+          for (final k in MemoKind.values) ...[
+            Expanded(
+              child: _Action(
+                icon: k == MemoKind.petitionReply ? Icons.gavel_outlined : Icons.fact_check_outlined,
+                title: k.label,
+                text: k == MemoKind.petitionReply
+                    ? 'أضف العريضة، فتُستخرج أوجه النعي وتُقترح الدفوع، ثم تُخرج مذكرة الدفاع على قالبك.'
+                    : 'أضف تقرير الخبير، ورد على نتيجته بالدفوع المناسبة في مذكرة على قالبك.',
+                onTap: () {
+                  final c = app.newCase(k);
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => CaseScreen(caseId: c.id)));
+                },
+              ),
+            ),
+            const SizedBox(width: 16),
+          ],
+          const Expanded(
+            child: _Action(
+              icon: Icons.balance_outlined,
+              title: 'الرأي في الحكم والطعن',
+              text: 'المرحلتان التاليتان في الخطة: إبداء الرأي في الحكم، وإعداد صحيفة الطعن.',
+              soon: true,
+            ),
+          ),
+        ]),
+        const SizedBox(height: 26),
+        SectionLabel('آخر الدعاوى',
+            trailing: TextButton(onPressed: () => onNavigate(1), child: const Text('كل الدعاوى'))),
+        if (app.cases.isEmpty)
+          const LuxCard(child: Text('لا توجد دعاوى بعد. ابدأ من «ابدأ عملاً جديداً».', style: TextStyle(color: Lux.muted)))
+        else
+          for (final c in app.cases.take(5)) CaseTile(c: c),
+      ]),
+    );
+  }
+}
+
+class CaseTile extends StatelessWidget {
+  const CaseTile({super.key, required this.c, this.onDelete});
+  final CaseFile c;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: LuxCard(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CaseScreen(caseId: c.id))),
+          child: Row(children: [
+            const Icon(Icons.folder_outlined, color: Lux.gold),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.displayName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                Text(c.plaintiff.isEmpty ? 'لم يُحدد الطاعن بعد' : c.plaintiff,
+                    style: const TextStyle(color: Lux.muted, fontSize: 13)),
+              ]),
+            ),
+            Chip2(c.kind.label),
+            const SizedBox(width: 12),
+            Chip2('${c.points.length} أوجه', color: Lux.muted),
+            const SizedBox(width: 12),
+            Text(intl.DateFormat('d/M/yyyy').format(c.updatedAt), style: const TextStyle(color: Lux.faint, fontSize: 12)),
+            if (onDelete != null) ...[
+              const SizedBox(width: 6),
+              IconButton(tooltip: 'حذف الدعوى', onPressed: onDelete, icon: const Icon(Icons.delete_outline, color: Lux.faint)),
+            ],
+          ]),
+        ),
+      );
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value, required this.icon});
+  final String label;
+  final int value;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => LuxCard(
+        child: Row(children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Lux.goldDeep)),
+            child: Icon(icon, color: Lux.goldLight),
+          ),
+          const SizedBox(width: 16),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            GoldTitle('$value', size: 30),
+            Text(label, style: const TextStyle(color: Lux.muted)),
+          ]),
+        ]),
+      );
+}
+
+class _Action extends StatelessWidget {
+  const _Action({required this.icon, required this.title, required this.text, this.onTap, this.soon = false});
+  final IconData icon;
+  final String title;
+  final String text;
+  final VoidCallback? onTap;
+  final bool soon;
+  @override
+  Widget build(BuildContext context) => LuxCard(
+        onTap: onTap,
+        highlight: !soon,
+        child: SizedBox(
+          height: 150,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, color: soon ? Lux.faint : Lux.goldLight, size: 28),
+              const Spacer(),
+              if (soon) const Chip2('قريباً', color: Lux.muted) else const Icon(Icons.arrow_back, color: Lux.gold, size: 20),
+            ]),
+            const SizedBox(height: 12),
+            Text(title, style: TextStyle(fontFamily: Lux.heading, fontSize: 21, color: soon ? Lux.muted : Lux.ivory)),
+            const SizedBox(height: 4),
+            Text(text, style: const TextStyle(color: Lux.muted, fontSize: 13, height: 1.6)),
+          ]),
+        ),
+      );
+}

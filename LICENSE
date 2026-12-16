@@ -1,0 +1,13 @@
+مساعد الدعاوى — Litigation Assistant
+Copyright (c) 2026 Eslam Moftah (إسلام مفتاح). All rights reserved.
+
+جميع الحقوق محفوظة للمصمم إسلام مفتاح. لا يجوز نسخ هذا البرنامج أو شيفرته المصدرية
+أو تعديلهما أو إعادة توزيعهما أو استعمالهما تجارياً، كلياً أو جزئياً، دون إذن كتابي من المصمم.
+إتاحة الشيفرة للاطلاع لا تمنح أي ترخيص.
+
+This software and its source code are proprietary. No permission is granted to copy,
+modify, distribute, sublicense or use them commercially, in whole or in part, without
+prior written permission from the author. Making the source viewable grants no license.
+
+Third-party components keep their own licenses (Flutter and Dart packages, and the
+Amiri and Cairo fonts under the SIL Open Font License, see assets/fonts).
