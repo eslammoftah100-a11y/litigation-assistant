@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../core/models.dart';
 import 'theme.dart';
 
 /// إطار صفحة موحد بعنوان.
@@ -158,6 +159,34 @@ class EmptyState extends StatelessWidget {
             Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Lux.muted, height: 1.7)),
             if (action != null) ...[const SizedBox(height: 18), action!],
           ]),
+        ),
+      );
+}
+
+/// اختيار فرع هيئة قضايا الدولة: من القائمة أو كتابة فرع آخر.
+class BranchField extends StatelessWidget {
+  const BranchField({super.key, required this.value, required this.onChanged, this.width = 420});
+  final String value;
+  final ValueChanged<String> onChanged;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: width,
+        child: Autocomplete<String>(
+          initialValue: TextEditingValue(text: value),
+          optionsBuilder: (v) => sltBranches.where((b) => v.text.isEmpty || b.contains(v.text.trim())),
+          onSelected: onChanged,
+          fieldViewBuilder: (context, ctrl, focus, onSubmit) => TextField(
+            controller: ctrl,
+            focusNode: focus,
+            onChanged: onChanged,
+            decoration: const InputDecoration(
+              labelText: 'فرع هيئة قضايا الدولة',
+              hintText: 'دمنهور ثان',
+              prefixText: 'هيئة قضايا الدولة – فرع ',
+            ),
+          ),
         ),
       );
 }

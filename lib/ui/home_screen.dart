@@ -5,6 +5,9 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../core/models.dart';
 import 'case_screen.dart';
+import 'lawsuit_screen.dart';
+import 'lawsuits_screen.dart';
+import '../core/agenda.dart';
 import 'common.dart';
 import 'theme.dart';
 
@@ -19,6 +22,8 @@ class HomeScreen extends StatelessWidget {
     final greet = hour < 12 ? 'صباح الخير' : 'مساء الخير';
     final who = app.settings.letterhead.sigName1.replaceFirst(RegExp(r'^\s*(أ|د|م)\s*/\s*'), '').trim().split(RegExp(r'\s+')).first;
     final noTemplates = !app.storage.hasTemplate(MemoKind.petitionReply);
+    final items = agenda(app.lawsuits);
+    final today = DateTime.now();
     return PageFrame(
       title: who.isEmpty ? greet : '$greet، أستاذ $who',
       subtitle: 'مكتبك القانوني: ملفات الدعاوى ومكتبة الدفوع والمذكرات في مكان واحد على جهازك',
@@ -43,12 +48,40 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         Row(children: [
-          Expanded(child: _Stat(label: 'الدعاوى', value: app.cases.length, icon: Icons.folder_copy_outlined)),
+          Expanded(child: _Stat(label: 'الدعاوى', value: app.lawsuits.length, icon: Icons.folder_copy_outlined)),
+          const SizedBox(width: 16),
+          Expanded(child: _Stat(label: 'مواعيد خلال 30 يوماً', value: items.length, icon: Icons.event_outlined)),
           const SizedBox(width: 16),
           Expanded(child: _Stat(label: 'دفوع في المكتبة', value: app.library.length, icon: Icons.menu_book_outlined)),
           const SizedBox(width: 16),
           Expanded(child: _Stat(label: 'مذكرات أُنجزت', value: app.memosCount(), icon: Icons.description_outlined)),
         ]),
+        if (items.isNotEmpty) ...[
+          const SizedBox(height: 26),
+          const SectionLabel('مواعيد قريبة'),
+          LuxCard(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Column(children: [
+              for (final it in items.take(8))
+                ListTile(
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => LawsuitScreen(lawsuitId: it.lawsuit.id, initialTab: it.kind == AgendaKind.session ? 1 : 0))),
+                  leading: Icon(it.kind == AgendaKind.session ? Icons.event : Icons.hourglass_bottom,
+                      color: it.daysLeft(today) <= 7 ? Lux.danger : Lux.goldLight),
+                  title: Text('${it.label} — ${it.lawsuit.displayName}'),
+                  subtitle: Text(it.lawsuit.plaintiff, style: const TextStyle(color: Lux.muted)),
+                  trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Text('\u200E${formatDmy(it.date)}\u200E', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                        it.daysLeft(today) < 0
+                            ? 'مضى منذ ${-it.daysLeft(today)} يوماً'
+                            : (it.daysLeft(today) == 0 ? 'اليوم' : 'بعد ${it.daysLeft(today)} يوماً'),
+                        style: TextStyle(color: it.daysLeft(today) <= 7 ? Lux.danger : Lux.muted, fontSize: 12)),
+                  ]),
+                ),
+            ]),
+          ),
+        ],
         const SizedBox(height: 26),
         const SectionLabel('ابدأ عملاً جديداً'),
         GridView.count(
@@ -84,10 +117,10 @@ class HomeScreen extends StatelessWidget {
         const SizedBox(height: 26),
         SectionLabel('آخر الدعاوى',
             trailing: TextButton(onPressed: () => onNavigate(1), child: const Text('كل الدعاوى'))),
-        if (app.cases.isEmpty)
+        if (app.lawsuits.isEmpty)
           const LuxCard(child: Text('لا توجد دعاوى بعد. ابدأ من «ابدأ عملاً جديداً».', style: TextStyle(color: Lux.muted)))
         else
-          for (final c in app.cases.take(5)) CaseTile(c: c),
+          for (final l in app.lawsuits.take(5)) LawsuitTile(l: l),
       ]),
     );
   }

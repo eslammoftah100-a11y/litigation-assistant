@@ -11,6 +11,7 @@ import 'package:litigation_assistant/core/analyzer.dart';
 import 'package:litigation_assistant/core/models.dart';
 import 'package:litigation_assistant/main.dart';
 import 'package:litigation_assistant/ui/case_screen.dart';
+import 'package:litigation_assistant/ui/lawsuit_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -89,6 +90,38 @@ void main() {
           ChatMsg(fromUser: false, text: 'أقوى الأسباب مخالفة الحكم للثابت بالأوراق، إذ اعتد بانتظام الدفاتر دون بحث مستندات التكاليف التي لم تقدمها الشركة أمام الفحص {يُستكمل من الأوراق}.'),
         ];
       app.saveCase(j);
+      final l = app.lawsuitOf(j)!;
+      l
+        ..court = 'القضاء الإداري بالبحيرة'
+        ..circuit = 'الدائرة الأولى ضرائب'
+        ..filedOn = '12/04/2026'
+        ..sltBranch = 'دمنهور ثان'
+        ..judgmentResult = 'ضد المصلحة'
+        ..nextSession = ''
+        ..sessions = [
+          SessionEntry(date: '14/06/2026', decision: 'للاطلاع والمذكرات'),
+          SessionEntry(date: '20/09/2026', decision: 'حجز الدعوى للحكم'),
+          SessionEntry(date: '15/11/2026', decision: 'صدر الحكم'),
+        ];
+      l.moveTo(LawsuitStatus.inSessions, date: '14/06/2026');
+      l.moveTo(LawsuitStatus.reservedForJudgment, date: '20/09/2026');
+      l.moveTo(LawsuitStatus.judged, date: '15/11/2026', note: 'ضد المصلحة');
+      final dir = Directory.systemTemp.createTempSync('la_att_');
+      for (final (n, c) in [
+        ('عريضة الدعوى.pdf', AttachmentCategory.petition),
+        ('مذكرة الدفاع.docx', AttachmentCategory.defenseMemo),
+        ('الحكم.pdf', AttachmentCategory.judgment),
+      ]) {
+        final f = File('${dir.path}/$n')..writeAsStringSync('x');
+        l.attachments.add(Attachment(file: app.storage.addAttachment(l, f), category: c));
+      }
+      app.saveLawsuit(l);
+      final pl = app.lawsuitOf(c)!;
+      pl
+        ..nextSession = formatDmy(DateTime.now().add(const Duration(days: 5)))
+        ..sltBranch = 'دمنهور ثان';
+      pl.moveTo(LawsuitStatus.inSessions);
+      app.saveLawsuit(pl);
     });
 
     Widget wrap(Widget home) => RepaintBoundary(
@@ -112,6 +145,12 @@ void main() {
       await t.pumpWidget(wrap(CaseScreen(key: ValueKey('c$s'), caseId: id, initialStep: s)));
       await t.pump(const Duration(milliseconds: 400));
       await _shot(t, 'case_$s');
+    }
+    final lid = app.lawsuits.firstWhere((x) => x.status == LawsuitStatus.judged).id;
+    for (var s = 0; s < 4; s++) {
+      await t.pumpWidget(wrap(LawsuitScreen(key: ValueKey('l$s'), lawsuitId: lid, initialTab: s)));
+      await t.pump(const Duration(milliseconds: 400));
+      await _shot(t, 'lawsuit_$s');
     }
     final jid = app.cases.firstWhere((x) => x.kind == MemoKind.judgmentOpinion).id;
     for (final s in [0, 2, 4, 5]) {

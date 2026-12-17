@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:litigation_assistant/core/agenda.dart';
 import 'package:litigation_assistant/core/analyzer.dart';
 import 'package:litigation_assistant/core/anonymizer.dart';
 import 'package:litigation_assistant/core/arabic.dart';
@@ -154,6 +155,7 @@ void main() {
         judgmentSession: g.session ?? '',
         judgmentOperative: g.operative ?? '',
         judgmentReasons: g.reasons,
+        sltBranch: 'دمنهور ثان',
         points: [
           DisputePoint(
             title: 'مخالفة الحكم للثابت بالأوراق بشأن الإيرادات التقديرية',
@@ -177,6 +179,10 @@ void main() {
         expect(text.contains('عدالة المحكمة'), isFalse);
       } else {
         expect(text, contains('الطعن على الحكم'));
+        final letter = buildDocx(File(tplPath).readAsBytesSync(), c, composeLetter(c, Phrases(null)),
+            extraTokens: {'⟦MEMO_TITLE⟧': Phrases(null).letterTitle, '⟦MEMO_TITLE_PLAIN⟧': Phrases(null).letterPlainTitle});
+        File('${Platform.environment['LA_OUT_DIR'] ?? Directory.systemTemp.path}/letter.docx').writeAsBytesSync(letter);
+        expect(docxToText(letter).contains('⟦'), isFalse);
       }
     });
   }
@@ -189,6 +195,55 @@ void main() {
     final j = jsonDecode(st.libraryJson.readAsStringSync());
     expect(j['phrases']['factsHeading'], 'الوقائع المعدلة');
     expect((j['defenses'] as List).length, 1);
+  });
+
+  test('المواعيد القريبة وميعاد الطعن', () {
+    final now = DateTime(2026, 12, 17);
+    final a = Lawsuit(id: 'a', nextSession: '22/12/2026', status: LawsuitStatus.inSessions);
+    final b = Lawsuit(id: 'b', judgmentSession: '15/11/2026', status: LawsuitStatus.judged);
+    final c = Lawsuit(id: 'c', nextSession: '01/06/2027', status: LawsuitStatus.inSessions);
+    final d = Lawsuit(id: 'd', judgmentSession: '15/11/2026', status: LawsuitStatus.appealFiled);
+    final items = agenda([a, b, c, d], now: now);
+    expect(items.map((i) => i.lawsuit.id).toList(), ['a', 'b']);
+    expect(formatDmy(appealDeadline(b)!), '14/01/2027');
+    expect(items.first.daysLeft(now), 5);
+  });
+
+  test('خطاب طلب الطعن وفرع الهيئة', () {
+    final c = CaseFile(
+      id: 'x',
+      kind: MemoKind.judgmentOpinion,
+      caseNo: '1111',
+      caseYear: '27',
+      plaintiff: 'شركة النموذج',
+      court: 'القضاء الإداري بالبحيرة',
+      judgmentCircuit: 'الدائرة الأولى',
+      judgmentSession: '15/11/2026',
+      judgmentOperative: 'حكمت المحكمة بإلغاء القرار',
+      sltBranch: 'دمنهور ثان',
+    );
+    final text = composeLetter(c, Phrases(null)).whereType<ParaBlock>().map((b) => b.text).join('\n');
+    expect(text, contains('هيئة قضايا الدولة – فرع دمنهور ثان'));
+    expect(text, contains('مذكرة بالرأي في الحكم'));
+    expect(text.contains('{'), isFalse, reason: text);
+    c.kind = MemoKind.appeal;
+    final appeal = composeMemo(c, Phrases(null)).whereType<ParaBlock>().map((b) => b.text).join('\n');
+    expect(appeal, contains('هيئة قضايا الدولة – فرع دمنهور ثان'));
+  });
+
+  test('ملف الدعوى: الحفظ والقراءة والحالة', () {
+    final dir = Directory.systemTemp.createTempSync('la_ls_');
+    final st = Storage(dir)..ensure();
+    final l = Lawsuit(id: 'q1', caseNo: '5', caseYear: '27');
+    l.moveTo(LawsuitStatus.judged, date: '15/11/2026');
+    l.attachments.add(Attachment(file: 'الحكم.pdf', category: AttachmentCategory.judgment));
+    l.sessions.add(SessionEntry(date: '01/10/2026', decision: 'حجز للحكم'));
+    st.saveLawsuit(l);
+    final back = st.listLawsuits().single;
+    expect(back.status, LawsuitStatus.judged);
+    expect(back.events.single.date, '15/11/2026');
+    expect(back.attachments.single.category, AttachmentCategory.judgment);
+    expect(back.sessions.single.decision, 'حجز للحكم');
   });
 
   test('مرجع المذكرات: التقسيم والبحث', () {

@@ -21,11 +21,13 @@ class Storage {
   static const templatesDir = 'القوالب';
   static const settingsDir = 'الإعدادات';
   static const libraryFile = 'مكتبة_الدفوع.json';
+  static const lawsuitsDirName = 'ملفات_الدعاوى';
 
   Directory get cases => Directory(p.join(root.path, casesDir));
   Directory get library => Directory(p.join(root.path, libraryDir));
   Directory get templates => Directory(p.join(root.path, templatesDir));
   Directory get settings => Directory(p.join(root.path, settingsDir));
+  Directory get lawsuits => Directory(p.join(root.path, lawsuitsDirName));
 
   /// يحدد المجلد الرئيسي: اختيار المستخدم المحفوظ، وإلا D:\مساعد الدعاوى، وإلا المستندات.
   static Future<Storage> open({String? override}) async {
@@ -66,7 +68,7 @@ class Storage {
   }
 
   void ensure() {
-    for (final d in [root, cases, library, templates, settings]) {
+    for (final d in [root, cases, library, templates, settings, lawsuits]) {
       if (!d.existsSync()) d.createSync(recursive: true);
     }
   }
@@ -138,6 +140,67 @@ class Storage {
     if (!c.documents.contains(name)) c.documents.add(name);
     return name;
   }
+
+  // ───── ملفات الدعاوى ─────
+
+  Directory lawsuitDir(Lawsuit l) => Directory(p.join(lawsuits.path, l.folderName));
+  Directory attachmentsDir(Lawsuit l) => Directory(p.join(lawsuitDir(l).path, 'المرفقات'));
+
+  List<Lawsuit> listLawsuits() {
+    final out = <Lawsuit>[];
+    if (!lawsuits.existsSync()) return out;
+    for (final d in lawsuits.listSync().whereType<Directory>()) {
+      final f = File(p.join(d.path, 'lawsuit.json'));
+      if (!f.existsSync()) continue;
+      try {
+        out.add(Lawsuit.fromJson(jsonDecode(f.readAsStringSync())));
+      } catch (_) {}
+    }
+    out.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return out;
+  }
+
+  void saveLawsuit(Lawsuit l) {
+    l.updatedAt = DateTime.now();
+    final target = lawsuitDir(l);
+    if (!target.existsSync()) {
+      Directory? old;
+      for (final d in lawsuits.listSync().whereType<Directory>()) {
+        if (d.path.endsWith('_${l.id}')) old = d;
+      }
+      if (old != null && old.path != target.path) {
+        old.renameSync(target.path);
+      } else {
+        target.createSync(recursive: true);
+      }
+    }
+    final f = File(p.join(target.path, 'lawsuit.json'));
+    final tmp = File('${f.path}.tmp')..writeAsStringSync(l.encode());
+    if (f.existsSync()) f.deleteSync();
+    tmp.renameSync(f.path);
+  }
+
+  void deleteLawsuit(Lawsuit l) {
+    final d = lawsuitDir(l);
+    if (d.existsSync()) d.deleteSync(recursive: true);
+  }
+
+  /// ينسخ مرفقاً إلى مجلد الدعوى ويعيد اسمه.
+  String addAttachment(Lawsuit l, File src) {
+    final dir = attachmentsDir(l)..createSync(recursive: true);
+    var name = p.basename(src.path);
+    var dest = File(p.join(dir.path, name));
+    var i = 2;
+    while (dest.existsSync()) {
+      name = '${p.basenameWithoutExtension(src.path)} ($i)${p.extension(src.path)}';
+      dest = File(p.join(dir.path, name));
+      i++;
+    }
+    src.copySync(dest.path);
+    return name;
+  }
+
+  File attachmentFile(Lawsuit l, Attachment a) => File(p.join(attachmentsDir(l).path, a.file));
 
   // ───── المكتبة ─────
 

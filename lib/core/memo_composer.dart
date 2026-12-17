@@ -108,7 +108,7 @@ class Phrases {
       ]);
   String get appealRequestsHeading => _s('appealRequestsHeading', 'الطلبــــات');
   String get appealRequestsIntro =>
-      _s('appealRequestsIntro', 'لذلك : نطلب إقامة الطعن على الحكم المشار إليه ، وطلب الحكم بالآتي :-');
+      _s('appealRequestsIntro', 'لذلك : نلتمس من هيئة قضايا الدولة – فرع {فرع الهيئة} إقامة الطعن على الحكم المشار إليه ، وطلب الحكم بالآتي :-');
   List<String> get appealRequests => _l('appealRequests', const [
         '# أولاً : بصفة مستعجلة :',
         'وقف تنفيذ الحكم المطعون فيه لحين الفصل في موضوع الطعن .',
@@ -117,6 +117,22 @@ class Phrases {
         'وفي الموضوع بإلغاء الحكم المطعون فيه ، والقضاء مجدداً برفض الدعوى وتأييد قرار لجنة الطعن .',
         'إلزام المطعون ضده المصروفات ومقابل أتعاب المحاماة عن درجتي التقاضي .',
       ]);
+
+  // خطاب طلب الطعن (يُرفق به مذكرة الرأي في الحكم)
+  String get letterTitle => _s('letterTitle', 'خطـــاب بطلب الطعن على الحكم');
+  String get letterPlainTitle => _s('letterPlainTitle', 'خطاب بطلب الطعن على الحكم');
+  String get letterAddressee =>
+      _s('letterAddressee', 'السيد الأستاذ المستشار / رئيس هيئة قضايا الدولة – فرع {فرع الهيئة}');
+  String get letterGreeting => _s('letterGreeting', 'تحية طيبة وبعد ،،،');
+  String get letterBody => _s('letterBody',
+      'نتشرف بأن نرسل لسيادتكم طيه مذكرة بالرأي في الحكم الصادر بجلسة {جلسة الحكم} من محكمة {محكمة الحكم} – {الدائرة} - في الدعوى رقم {رقم الدعوى} لسنة {سنة الدعوى} ق المقامة من / {الطاعن} ضد مصلحة الضرائب ، والذي جرى منطوقه على النحو الآتي :-');
+  String get letterRequest => _s('letterRequest',
+      'وحيث إن الحكم المشار إليه قد جاء مخالفاً للقانون ومخطئاً في تطبيقه وتأويله على النحو المبين تفصيلاً بالمذكرة المرفقة ، لذا نرجو التكرم بالنظر في إقامة الطعن عليه في الميعاد القانوني ، مع طلب وقف تنفيذه بصفة مستعجلة .');
+  List<String> get letterAttachments => _l('letterAttachments', const [
+        'مذكرة بالرأي في الحكم .',
+        'صورة من الحكم .',
+      ]);
+  String get letterClosing => _s('letterClosing', 'وتفضلوا بقبول فائق الاحترام ،،،');
 
   // الرد على تقرير الخبير
   String get expertResultHeading => _s('expertResultHeading', 'النتيجة النهائية لتقرير الخبير المودع في الدعوى');
@@ -146,7 +162,8 @@ String fillCase(String s, CaseFile c) => s
     .replaceAll('{محكمة الحكم}', (c.judgmentCourt.isEmpty ? c.court : c.judgmentCourt).isEmpty
         ? '{محكمة الحكم}'
         : (c.judgmentCourt.isEmpty ? c.court : c.judgmentCourt))
-    .replaceAll('{الدائرة}', c.judgmentCircuit.isEmpty ? '{الدائرة}' : c.judgmentCircuit);
+    .replaceAll('{الدائرة}', c.judgmentCircuit.isEmpty ? '{الدائرة}' : c.judgmentCircuit)
+    .replaceAll('{فرع الهيئة}', c.sltBranch.isEmpty ? '{فرع الهيئة}' : c.sltBranch);
 
 /// يحول «**نص**» إلى مقاطع إبراز، ويبرز تلقائياً مطلع الرد المعتاد.
 List<Seg> parseSegs(String raw, {bool autoLead = false}) {
@@ -214,7 +231,7 @@ List<Block> _petition(CaseFile c, Phrases ph) {
   for (final s in closing) {
     b.add(_p('CLOSING', fillCase(s, c)));
   }
-  b.add(_p('REQ_INTRO', ph.requestsIntro));
+  b.add(_p('REQ_INTRO', fillCase(ph.requestsIntro, c)));
   final reqs = _paras(c.requests).isEmpty ? ph.requests : _paras(c.requests);
   for (final r in reqs) {
     b.add(_p('REQ', r.startsWith('#') ? r.substring(1).trim() : r));
@@ -252,7 +269,7 @@ List<Block> _expert(CaseFile c, Phrases ph) {
     b.add(_p('CLOSING', fillCase(s, c)));
   }
   b.add(_p('REQ_SECTION', ph.expertRequestsHeading));
-  b.add(_p('REQ_INTRO', ph.requestsIntro));
+  b.add(_p('REQ_INTRO', fillCase(ph.requestsIntro, c)));
   final reqs = _paras(c.requests).isEmpty ? ph.expertRequests : _paras(c.requests);
   for (final r in reqs) {
     if (r.startsWith('#')) {
@@ -318,7 +335,7 @@ List<Block> _judgment(CaseFile c, Phrases ph, {bool appeal = false}) {
     b.add(_p('CLOSING', fillCase(s, c)));
   }
   b.add(_p('REQ_SECTION', appeal ? ph.appealRequestsHeading : ph.judgmentOpinionRequestsHeading));
-  b.add(_p('REQ_INTRO', appeal ? ph.appealRequestsIntro : ph.judgmentOpinionRequestsIntro));
+  b.add(_p('REQ_INTRO', fillCase(appeal ? ph.appealRequestsIntro : ph.judgmentOpinionRequestsIntro, c)));
   _addRequests(b, _paras(c.requests).isEmpty ? (appeal ? ph.appealRequests : ph.judgmentOpinionRequests) : _paras(c.requests));
   return b;
 }
@@ -364,8 +381,24 @@ List<Block> _appeal(CaseFile c, Phrases ph) {
     b.add(_p('CLOSING', fillCase(s, c)));
   }
   b.add(_p('REQ_SECTION', ph.appealRequestsHeading));
-  b.add(_p('REQ_INTRO', ph.appealRequestsIntro));
+  b.add(_p('REQ_INTRO', fillCase(ph.appealRequestsIntro, c)));
   _addRequests(b, _paras(c.requests).isEmpty ? ph.appealRequests : _paras(c.requests));
+  return b;
+}
+
+/// خطاب طلب الطعن: مختصر، ويُحال فيه إلى مذكرة الرأي المرفقة.
+List<Block> composeLetter(CaseFile c, Phrases ph) {
+  final b = <Block>[];
+  b.add(_p('SUBSECTION', fillCase(ph.letterAddressee, c)));
+  b.add(_p('BODY', ph.letterGreeting));
+  b.add(_p('BODY', fillCase(ph.letterBody, c)));
+  if (c.judgmentOperative.trim().isNotEmpty) b.add(_p('QUOTE', '" ${c.judgmentOperative.trim()} "'));
+  b.add(_p('BODY', fillCase(ph.letterRequest, c)));
+  b.add(_p('REQ_GROUP', 'المرفقات :'));
+  for (final a in ph.letterAttachments) {
+    b.add(_p('BULLET', fillCase(a, c)));
+  }
+  b.add(_p('CLOSING', ph.letterClosing));
   return b;
 }
 
@@ -390,6 +423,7 @@ List<String> checkMemo(CaseFile c, List<Block> blocks) {
   if (c.points.isEmpty) issues.add(c.kind == MemoKind.appeal ? 'لم تُضف أسباب الطعن بعد.' : 'لم تُضف أوجه بعد.');
   if (c.kind.isJudgment && c.judgmentOperative.trim().isEmpty) issues.add('منطوق الحكم غير مدخل.');
   if (c.kind.isJudgment && c.judgmentSession.trim().isEmpty) issues.add('تاريخ جلسة الحكم غير مدخل.');
+  if (c.kind == MemoKind.appeal && c.sltBranch.trim().isEmpty) issues.add('فرع هيئة قضايا الدولة غير محدد.');
   for (final f in [c.caseNo, c.caseYear, c.plaintiff]) {
     if (f.trim().isEmpty) {
       issues.add('بيانات الدعوى الأساسية ناقصة (الرقم أو السنة أو اسم الطاعن).');

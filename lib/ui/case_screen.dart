@@ -213,6 +213,14 @@ class _InfoStep extends StatelessWidget {
               f('الدائرة', c.judgmentCircuit, (x) => c.judgmentCircuit = x, w: 260, hint: 'الدائرة الأولى'),
               f('جلسة الحكم', c.judgmentSession, (x) => c.judgmentSession = x, w: 180, hint: '15/11/2026'),
             ]),
+            const SizedBox(height: 14),
+            BranchField(
+              value: c.sltBranch,
+              onChanged: (v) {
+                c.sltBranch = v;
+                s.changed();
+              },
+            ),
             const SizedBox(height: 10),
             _Deadline(session: c.judgmentSession),
             const SizedBox(height: 14),
@@ -1085,6 +1093,22 @@ class _MemoStepState extends State<_MemoStep> {
     }
   }
 
+  Future<void> _letter(AppState app, bool pdf) async {
+    widget.s.saveNow();
+    if (c.sltBranch.trim().isEmpty) {
+      toast(context, 'حدّد فرع هيئة قضايا الدولة في «بيانات الدعوى» أولاً.', error: true);
+      return;
+    }
+    try {
+      final r = await withBusy(context, 'يُنشئ خطاب طلب الطعن…', () => exportLetter(app.storage, c, app.settings, app.phrases, pdf: pdf));
+      setState(() => last = r);
+      if (mounted) toast(context, r.pdfError ?? 'حُفظ الخطاب: ${r.docx.uri.pathSegments.last}', error: r.pdfError != null);
+      app.refresh();
+    } catch (e) {
+      if (mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
   Future<void> _makeAppeal(AppState app) async {
     final ok = await confirm(context, 'إنشاء مذكرة الطعن؟',
         'تُنشأ مذكرة طعن جديدة بنفس بيانات الدعوى والحكم وأوجه التعقيب (أسباباً للطعن)، وتبقى مذكرة الرأي كما هي.',
@@ -1174,6 +1198,34 @@ class _MemoStepState extends State<_MemoStep> {
                 ),
             ]),
           ),
+          if (c.kind.isJudgment) ...[
+            const SizedBox(height: 12),
+            LuxCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('خطاب طلب الطعن', style: TextStyle(fontFamily: Lux.heading, fontSize: 19)),
+                const SizedBox(height: 4),
+                Text(
+                    'خطاب مختصر إلى هيئة قضايا الدولة – فرع ${c.sltBranch.isEmpty ? '…' : c.sltBranch}، يُرفق به مذكرة الرأي في الحكم.',
+                    style: const TextStyle(color: Lux.muted, fontSize: 12.5, height: 1.6)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: hasTpl ? () => _letter(app, false) : null,
+                      icon: const Icon(Icons.mail_outline),
+                      label: const Text('إنشاء الخطاب'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'الخطاب وورد + PDF',
+                    onPressed: hasTpl ? () => _letter(app, true) : null,
+                    icon: const Icon(Icons.picture_as_pdf_outlined, color: Lux.goldLight),
+                  ),
+                ]),
+              ]),
+            ),
+          ],
           if (c.kind == MemoKind.judgmentOpinion) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(

@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import 'about_info.dart';
 import 'app_state.dart';
 import 'ui/about_screen.dart';
-import 'ui/cases_screen.dart';
+import 'ui/lawsuits_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/library_screen.dart';
 import 'ui/references_screen.dart';
@@ -123,7 +123,7 @@ class AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final pages = [
       HomeScreen(onNavigate: go),
-      const CasesScreen(),
+      const LawsuitsScreen(),
       const LibraryScreen(),
       const ReferencesScreen(),
       const SettingsScreen(),

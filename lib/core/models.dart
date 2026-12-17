@@ -128,6 +128,8 @@ class CaseFile {
     List<String>? judgmentReasons,
     this.judgmentNotifiedOn = '',
     this.linkedCaseId = '',
+    this.lawsuitId = '',
+    this.sltBranch = '',
     List<ChatMsg>? chat,
     List<String>? closing,
     List<String>? requests,
@@ -191,6 +193,12 @@ class CaseFile {
   /// الدعوى الأصلية التي أُنشئ منها هذا الملف (مثل الطعن من الرأي في الحكم).
   String linkedCaseId;
 
+  /// ملف الدعوى الذي تتبعه هذه المذكرة.
+  String lawsuitId;
+
+  /// فرع هيئة قضايا الدولة (لمذكرة الطعن وخطابه).
+  String sltBranch;
+
   /// محادثة المساعد الذكي حول هذه الدعوى.
   List<ChatMsg> chat;
   List<String> closing;
@@ -243,6 +251,8 @@ class CaseFile {
         'judgmentReasons': judgmentReasons,
         'judgmentNotifiedOn': judgmentNotifiedOn,
         'linkedCaseId': linkedCaseId,
+        'lawsuitId': lawsuitId,
+        'sltBranch': sltBranch,
         'chat': [for (final m in chat) m.toJson()],
         'closing': closing,
         'requests': requests,
@@ -279,6 +289,8 @@ class CaseFile {
         judgmentReasons: List<String>.from(j['judgmentReasons'] ?? const []),
         judgmentNotifiedOn: j['judgmentNotifiedOn'] ?? '',
         linkedCaseId: j['linkedCaseId'] ?? '',
+        lawsuitId: j['lawsuitId'] ?? '',
+        sltBranch: j['sltBranch'] ?? '',
         chat: [for (final m in (j['chat'] ?? const [])) ChatMsg.fromJson(m)],
         closing: List<String>.from(j['closing'] ?? const []),
         requests: List<String>.from(j['requests'] ?? const []),
@@ -473,3 +485,275 @@ class AppSettings {
         letterhead: Letterhead.fromJson(j['letterhead']),
       );
 }
+
+// ═════════════ ملف الدعوى: المراحل والجلسات والمرفقات ═════════════
+
+/// حالة الدعوى عبر مراحلها، بالترتيب.
+enum LawsuitStatus {
+  filed('مقامة'),
+  inSessions('متداولة بالجلسات'),
+  referredToExperts('محالة للخبراء'),
+  expertReportFiled('أُودع تقرير الخبير'),
+  reservedForJudgment('محجوزة للحكم'),
+  judged('صدر الحكم'),
+  opinionPrepared('أُعدت مذكرة الرأي'),
+  appealRequested('أُرسل طلب الطعن'),
+  appealFiled('مطعون عليها أمام الإدارية العليا'),
+  supremeJudged('صدر الحكم في الطعن'),
+  closed('منتهية');
+
+  const LawsuitStatus(this.label);
+  final String label;
+
+  static LawsuitStatus parse(String? s) =>
+      LawsuitStatus.values.firstWhere((k) => k.name == s, orElse: () => LawsuitStatus.filed);
+}
+
+/// تصنيف المرفقات.
+enum AttachmentCategory {
+  committeeDecision('قرار لجنة الطعن'),
+  petition('عريضة الدعوى'),
+  defenseMemo('مذكرة دفاع'),
+  expertReport('تقرير الخبير'),
+  expertReply('رد على تقرير الخبير'),
+  judgment('حكم المحكمة'),
+  opinion('إبداء الرأي في الحكم'),
+  appealMemo('مذكرة الطعن'),
+  appealLetter('خطاب طلب الطعن'),
+  supremeJudgment('الحكم في الطعن'),
+  other('أخرى');
+
+  const AttachmentCategory(this.label);
+  final String label;
+
+  static AttachmentCategory parse(String? s) =>
+      AttachmentCategory.values.firstWhere((k) => k.name == s, orElse: () => AttachmentCategory.other);
+
+  /// تصنيف مذكرة المرحلة عند إخراجها.
+  static AttachmentCategory forMemo(MemoKind k) => switch (k) {
+        MemoKind.petitionReply => defenseMemo,
+        MemoKind.expertReply => expertReply,
+        MemoKind.judgmentOpinion => opinion,
+        MemoKind.appeal => appealMemo,
+      };
+
+  /// المستند الذي تُبنى منه مذكرة المرحلة.
+  static AttachmentCategory sourceFor(MemoKind k) => switch (k) {
+        MemoKind.petitionReply => petition,
+        MemoKind.expertReply => expertReport,
+        MemoKind.judgmentOpinion || MemoKind.appeal => judgment,
+      };
+}
+
+class Attachment {
+  Attachment({required this.file, required this.category, DateTime? addedAt, this.note = ''})
+      : addedAt = addedAt ?? DateTime.now();
+  String file;
+  AttachmentCategory category;
+  DateTime addedAt;
+  String note;
+
+  Map<String, dynamic> toJson() =>
+      {'file': file, 'category': category.name, 'addedAt': addedAt.toIso8601String(), 'note': note};
+  factory Attachment.fromJson(Map<String, dynamic> j) => Attachment(
+        file: j['file'] ?? '',
+        category: AttachmentCategory.parse(j['category']),
+        addedAt: DateTime.tryParse(j['addedAt'] ?? ''),
+        note: j['note'] ?? '',
+      );
+}
+
+class SessionEntry {
+  SessionEntry({required this.date, this.decision = '', this.note = ''});
+  String date;
+  String decision;
+  String note;
+
+  Map<String, dynamic> toJson() => {'date': date, 'decision': decision, 'note': note};
+  factory SessionEntry.fromJson(Map<String, dynamic> j) =>
+      SessionEntry(date: j['date'] ?? '', decision: j['decision'] ?? '', note: j['note'] ?? '');
+}
+
+class TimelineEvent {
+  TimelineEvent({required this.status, required this.date, this.note = '', DateTime? at}) : at = at ?? DateTime.now();
+  LawsuitStatus status;
+  String date;
+  String note;
+  DateTime at;
+
+  Map<String, dynamic> toJson() => {'status': status.name, 'date': date, 'note': note, 'at': at.toIso8601String()};
+  factory TimelineEvent.fromJson(Map<String, dynamic> j) => TimelineEvent(
+        status: LawsuitStatus.parse(j['status']),
+        date: j['date'] ?? '',
+        note: j['note'] ?? '',
+        at: DateTime.tryParse(j['at'] ?? ''),
+      );
+}
+
+/// فروع هيئة قضايا الدولة المقترحة (يمكن كتابة غيرها).
+const sltBranches = ['الإسكندرية ثان', 'دمنهور ثان', 'طنطا ثان'];
+
+/// الدعوى بمراحلها كلها، ومذكراتها ملفات مرتبطة بها.
+class Lawsuit {
+  Lawsuit({
+    required this.id,
+    this.caseNo = '',
+    this.caseYear = '',
+    this.court = '',
+    this.circuit = '',
+    this.plaintiff = '',
+    this.regNo = '',
+    this.years = '',
+    this.taxType = '',
+    this.committeeName = '',
+    this.appealNo = '',
+    this.appealYear = '',
+    this.sessionDate = '',
+    this.filedOn = '',
+    this.sltBranch = '',
+    this.status = LawsuitStatus.filed,
+    this.nextSession = '',
+    this.judgmentSession = '',
+    this.judgmentOperative = '',
+    this.judgmentResult = '',
+    this.supremeAppealNo = '',
+    this.supremeAppealYear = '',
+    this.supremeJudgmentDate = '',
+    this.supremeOperative = '',
+    this.notes = '',
+    List<SessionEntry>? sessions,
+    List<TimelineEvent>? events,
+    List<Attachment>? attachments,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  })  : sessions = sessions ?? [],
+        events = events ?? [],
+        attachments = attachments ?? [],
+        createdAt = createdAt ?? DateTime.now(),
+        updatedAt = updatedAt ?? DateTime.now();
+
+  String id;
+  String caseNo, caseYear, court, circuit, plaintiff, regNo, years, taxType;
+  String committeeName, appealNo, appealYear, sessionDate;
+
+  /// تاريخ إقامة الدعوى (إيداع العريضة).
+  String filedOn;
+
+  /// فرع هيئة قضايا الدولة المختص.
+  String sltBranch;
+  LawsuitStatus status;
+  String nextSession;
+
+  // الحكم
+  String judgmentSession, judgmentOperative;
+
+  /// لصالح المصلحة | ضد المصلحة | جزئياً
+  String judgmentResult;
+
+  // الطعن أمام الإدارية العليا
+  String supremeAppealNo, supremeAppealYear, supremeJudgmentDate, supremeOperative;
+  String notes;
+  List<SessionEntry> sessions;
+  List<TimelineEvent> events;
+  List<Attachment> attachments;
+  DateTime createdAt, updatedAt;
+
+  String get displayName {
+    final no = caseNo.isEmpty ? '—' : caseNo;
+    final yr = caseYear.isEmpty ? '' : ' لسنة $caseYear ق';
+    return 'الدعوى $no$yr';
+  }
+
+  String get folderName {
+    final safe = '${caseNo.isEmpty ? 'بلا_رقم' : caseNo}_${caseYear.isEmpty ? '0' : caseYear}';
+    return '${safe}_$id'.replaceAll(RegExp(r'[\\/:*?"<>|\s]'), '_');
+  }
+
+  /// ينقل الدعوى إلى حالة جديدة ويسجلها في الخط الزمني.
+  void moveTo(LawsuitStatus s, {String date = '', String note = ''}) {
+    if (s == status && date.isEmpty && note.isEmpty) return;
+    status = s;
+    events.add(TimelineEvent(status: s, date: date, note: note));
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'caseNo': caseNo,
+        'caseYear': caseYear,
+        'court': court,
+        'circuit': circuit,
+        'plaintiff': plaintiff,
+        'regNo': regNo,
+        'years': years,
+        'taxType': taxType,
+        'committeeName': committeeName,
+        'appealNo': appealNo,
+        'appealYear': appealYear,
+        'sessionDate': sessionDate,
+        'filedOn': filedOn,
+        'sltBranch': sltBranch,
+        'status': status.name,
+        'nextSession': nextSession,
+        'judgmentSession': judgmentSession,
+        'judgmentOperative': judgmentOperative,
+        'judgmentResult': judgmentResult,
+        'supremeAppealNo': supremeAppealNo,
+        'supremeAppealYear': supremeAppealYear,
+        'supremeJudgmentDate': supremeJudgmentDate,
+        'supremeOperative': supremeOperative,
+        'notes': notes,
+        'sessions': [for (final s in sessions) s.toJson()],
+        'events': [for (final e in events) e.toJson()],
+        'attachments': [for (final a in attachments) a.toJson()],
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+      };
+
+  factory Lawsuit.fromJson(Map<String, dynamic> j) => Lawsuit(
+        id: j['id'] ?? DateTime.now().millisecondsSinceEpoch.toRadixString(36),
+        caseNo: j['caseNo'] ?? '',
+        caseYear: j['caseYear'] ?? '',
+        court: j['court'] ?? '',
+        circuit: j['circuit'] ?? '',
+        plaintiff: j['plaintiff'] ?? '',
+        regNo: j['regNo'] ?? '',
+        years: j['years'] ?? '',
+        taxType: j['taxType'] ?? '',
+        committeeName: j['committeeName'] ?? '',
+        appealNo: j['appealNo'] ?? '',
+        appealYear: j['appealYear'] ?? '',
+        sessionDate: j['sessionDate'] ?? '',
+        filedOn: j['filedOn'] ?? '',
+        sltBranch: j['sltBranch'] ?? '',
+        status: LawsuitStatus.parse(j['status']),
+        nextSession: j['nextSession'] ?? '',
+        judgmentSession: j['judgmentSession'] ?? '',
+        judgmentOperative: j['judgmentOperative'] ?? '',
+        judgmentResult: j['judgmentResult'] ?? '',
+        supremeAppealNo: j['supremeAppealNo'] ?? '',
+        supremeAppealYear: j['supremeAppealYear'] ?? '',
+        supremeJudgmentDate: j['supremeJudgmentDate'] ?? '',
+        supremeOperative: j['supremeOperative'] ?? '',
+        notes: j['notes'] ?? '',
+        sessions: [for (final s in (j['sessions'] ?? const [])) SessionEntry.fromJson(s)],
+        events: [for (final e in (j['events'] ?? const [])) TimelineEvent.fromJson(e)],
+        attachments: [for (final a in (j['attachments'] ?? const [])) Attachment.fromJson(a)],
+        createdAt: DateTime.tryParse(j['createdAt'] ?? ''),
+        updatedAt: DateTime.tryParse(j['updatedAt'] ?? ''),
+      );
+
+  String encode() => const JsonEncoder.withIndent('  ').convert(toJson());
+}
+
+/// يقرأ تاريخاً بصيغة يوم/شهر/سنة.
+DateTime? parseDmy(String s) {
+  final w = s.replaceAllMapped(RegExp('[٠-٩]'), (m) => '${m.group(0)!.codeUnitAt(0) - 0x660}');
+  final m = RegExp(r'(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{4})').firstMatch(w);
+  if (m == null) return null;
+  final d = int.parse(m.group(1)!), mo = int.parse(m.group(2)!), y = int.parse(m.group(3)!);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return DateTime(y, mo, d);
+}
+
+String formatDmy(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';

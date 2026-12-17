@@ -66,6 +66,31 @@ Future<ExportResult> exportMemo(Storage st, CaseFile c, AppSettings s, Phrases p
   }
 }
 
+/// خطاب طلب الطعن على نفس القالب، بعنوانه الخاص.
+Future<ExportResult> exportLetter(Storage st, CaseFile c, AppSettings s, Phrases ph, {bool pdf = false}) async {
+  final tpl = st.templateFor(c.kind);
+  if (!tpl.existsSync()) throw TemplateException('القالب غير موجود. استورد حزمة البداية من الإعدادات.');
+  final bytes = buildDocx(tpl.readAsBytesSync(), c, composeLetter(c, ph),
+      letterhead: s.letterhead,
+      logoPng: loadLogo(s.letterhead.logoPath),
+      extraTokens: {'⟦MEMO_TITLE⟧': ph.letterTitle, '⟦MEMO_TITLE_PLAIN⟧': ph.letterPlainTitle});
+  final dir = st.caseMemosDir(c)..createSync(recursive: true);
+  final base = 'خطاب_طلب_الطعن_${c.caseNo.isEmpty ? 'بلا_رقم' : c.caseNo}_${c.caseYear.isEmpty ? '0' : c.caseYear}_ق';
+  var v = 1;
+  File out;
+  do {
+    out = File(p.join(dir.path, '${base}_v$v.docx'));
+    v++;
+  } while (out.existsSync());
+  out.writeAsBytesSync(bytes);
+  if (!pdf) return ExportResult(out, null, null);
+  try {
+    return ExportResult(out, await convertToPdf(out), null);
+  } catch (e) {
+    return ExportResult(out, null, e.toString());
+  }
+}
+
 Future<File> convertToPdf(File docx) async {
   final pdfPath = p.setExtension(docx.path, '.pdf');
   if (Platform.isWindows) {
