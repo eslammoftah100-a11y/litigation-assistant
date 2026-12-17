@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['claude/**']
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', '.github/workflows/release.yml']
 
 env:
   FLUTTER_VERSION: '3.50.3'
