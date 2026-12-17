@@ -50,7 +50,19 @@ class _CaseScreenState extends State<CaseScreen> {
   @override
   void initState() {
     super.initState();
-    c = context.read<AppState>().cases.firstWhere((x) => x.id == widget.caseId);
+    final app = context.read<AppState>();
+    c = app.cases.firstWhere((x) => x.id == widget.caseId);
+    // ما استجد في ملف الدعوى بعد إنشاء المذكرة يكمل حقولها الفارغة
+    final l = app.lawsuitOf(c);
+    if (l != null) {
+      if (c.sltBranch.isEmpty) c.sltBranch = l.sltBranch;
+      if (c.judgmentSession.isEmpty) c.judgmentSession = l.judgmentSession;
+      if (c.judgmentOperative.isEmpty) c.judgmentOperative = l.judgmentOperative;
+      if (c.judgmentCircuit.isEmpty) c.judgmentCircuit = l.circuit;
+      if (c.plaintiff.isEmpty) c.plaintiff = l.plaintiff;
+      if (c.caseNo.isEmpty) c.caseNo = l.caseNo;
+      if (c.caseYear.isEmpty) c.caseYear = l.caseYear;
+    }
   }
 
   @override
