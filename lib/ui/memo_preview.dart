@@ -7,7 +7,8 @@ import 'theme.dart';
 
 /// معاينة تقريبية للمذكرة على ورقة بيضاء (الشكل النهائي من القالب في ملف Word).
 class MemoPreview extends StatelessWidget {
-  const MemoPreview({super.key, required this.c, required this.blocks, required this.letterhead});
+  const MemoPreview({super.key, required this.c, required this.blocks, required this.letterhead, this.title});
+  final String? title;
   final CaseFile c;
   final List<Block> blocks;
   final Letterhead letterhead;
@@ -53,7 +54,7 @@ class MemoPreview extends StatelessWidget {
           ]),
           const SizedBox(height: 14),
           Center(
-            child: Text(c.kind == MemoKind.expertReply ? 'مذكرة بالرد على تقرير الخبير المودع في الدعوى' : 'مذكـرة بدفــاع',
+            child: Text(title ?? (c.kind == MemoKind.expertReply ? 'مذكرة بالرد على تقرير الخبير المودع في الدعوى' : 'مذكـرة بدفــاع'),
                 style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
           ),
           if (c.kind == MemoKind.petitionReply) ...[

@@ -76,6 +76,34 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// ينشئ ملف مرحلة تالية من دعوى قائمة (مثل الطعن من الرأي في الحكم) بنقل بياناتها وأوجهها.
+  CaseFile newCaseFrom(CaseFile src, MemoKind kind) {
+    final j = Map<String, dynamic>.from(jsonDecode(jsonEncode(src.toJson())));
+    j['id'] = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
+    j['kind'] = kind.name;
+    j['linkedCaseId'] = src.id;
+    j['documents'] = <String>[];
+    j['chat'] = <dynamic>[];
+    j['requests'] = <String>[];
+    j['closing'] = <String>[];
+    j['formalSection'] = '';
+    j['createdAt'] = DateTime.now().toIso8601String();
+    j['updatedAt'] = DateTime.now().toIso8601String();
+    final c = CaseFile.fromJson(j);
+    storage.saveCase(c);
+    cases.insert(0, c);
+    notifyListeners();
+    return c;
+  }
+
+  /// يحفظ العبارات الثابتة المعدّلة (فارغ = القيم الأصلية).
+  void savePhrases(Map<String, dynamic> m) {
+    m.removeWhere((k, v) => v == null || (v is String && v.trim().isEmpty) || (v is List && v.isEmpty));
+    storage.saveLibrary(library, phrases: m);
+    phrases = Phrases(m);
+    notifyListeners();
+  }
+
   void deleteCase(CaseFile c) {
     storage.deleteCase(c);
     cases.removeWhere((x) => x.id == c.id);

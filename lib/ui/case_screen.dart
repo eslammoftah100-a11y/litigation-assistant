@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../core/ai_service.dart';
 import '../core/analyzer.dart';
 import '../core/arabic.dart';
 import '../core/doc_reader.dart';
@@ -31,7 +33,19 @@ class _CaseScreenState extends State<CaseScreen> {
   Timer? _save;
   int _rev = 0; // لإعادة بناء الحقول بعد تغيير خارجي (تحليل/تطبيق دفع)
 
-  static const steps = ['بيانات الدعوى', 'المستند', 'الأوجه والدفوع', 'الوقائع والطلبات', 'المذكرة'];
+  List<String> get steps => [
+        'بيانات الدعوى',
+        c.kind.isJudgment ? 'الحكم' : 'المستند',
+        switch (c.kind) {
+          MemoKind.petitionReply => 'الأوجه والدفوع',
+          MemoKind.expertReply => 'أوجه الرد',
+          MemoKind.judgmentOpinion => 'أوجه التعقيب',
+          MemoKind.appeal => 'أسباب الطعن',
+        },
+        'الوقائع والطلبات',
+        'المذكرة',
+        'المساعد الذكي',
+      ];
 
   @override
   void initState() {
@@ -104,7 +118,8 @@ class _CaseScreenState extends State<CaseScreen> {
         1 => _DocStep(s: this),
         2 => _PointsStep(s: this),
         3 => _FactsStep(s: this),
-        _ => _MemoStep(s: this),
+        4 => _MemoStep(s: this),
+        _ => _ChatStep(s: this),
       };
 
   Widget nextButton(String label) => Align(
@@ -188,6 +203,41 @@ class _InfoStep extends StatelessWidget {
           f('تاريخ الجلسة', c.sessionDate, (x) => c.sessionDate = x, w: 180, hint: '15/02/2026'),
         ]),
       ),
+      if (c.kind.isJudgment) ...[
+        const SizedBox(height: 22),
+        const SectionLabel('بيانات الحكم'),
+        LuxCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: 16, runSpacing: 16, children: [
+              f('المحكمة التي أصدرت الحكم', c.judgmentCourt, (x) => c.judgmentCourt = x, w: 320, hint: 'القضاء الإداري بالبحيرة'),
+              f('الدائرة', c.judgmentCircuit, (x) => c.judgmentCircuit = x, w: 260, hint: 'الدائرة الأولى'),
+              f('جلسة الحكم', c.judgmentSession, (x) => c.judgmentSession = x, w: 180, hint: '15/11/2026'),
+            ]),
+            const SizedBox(height: 10),
+            _Deadline(session: c.judgmentSession),
+            const SizedBox(height: 14),
+            LuxField(
+              label: 'منطوق الحكم بنصه',
+              value: c.judgmentOperative,
+              lines: 3,
+              onChanged: (v) {
+                c.judgmentOperative = v;
+                s.changed();
+              },
+            ),
+            const SizedBox(height: 14),
+            LuxField(
+              label: 'أسباب الحكم (فقرة لكل سبب، يفصل بينها سطر فارغ)',
+              value: parasToText(c.judgmentReasons),
+              lines: 6,
+              onChanged: (v) {
+                c.judgmentReasons = textToParas(v);
+                s.changed();
+              },
+            ),
+          ]),
+        ),
+      ],
       const SizedBox(height: 22),
       Row(children: [
         const Icon(Icons.lock_outline, size: 16, color: Lux.faint),
@@ -196,7 +246,7 @@ class _InfoStep extends StatelessWidget {
           child: Text('تُحفظ تلقائياً في مجلد الدعوى على جهازك: ${context.read<AppState>().storage.caseDir(c).path}',
               style: const TextStyle(color: Lux.faint, fontSize: 12)),
         ),
-        s.nextButton('التالي: المستند'),
+        s.nextButton('التالي: ${s.steps[1]}'),
       ]),
     ]);
   }
@@ -216,21 +266,43 @@ class _DocStepState extends State<_DocStep> {
 
   Future<void> _pick() async {
     final r = await FilePicker.pickFile(
-      dialogTitle: 'اختر ${c.kind == MemoKind.expertReply ? 'تقرير الخبير' : 'عريضة الدعوى'}',
+      dialogTitle: 'اختر ${c.kind.documentName}',
       type: FileType.custom,
-      allowedExtensions: ['docx', 'txt', 'pdf'],
+      allowedExtensions: ['docx', 'doc', 'pdf', 'txt', 'png', 'jpg', 'jpeg'],
     );
     final path = r?.path;
     if (path == null || !mounted) return;
+    final app = context.read<AppState>();
+    final f = File(path);
     try {
-      final text = readDocumentText(File(path));
-      final app = context.read<AppState>();
-      app.storage.addDocument(c, File(path));
+      final isImage = RegExp(r'\.(png|jpe?g)$', caseSensitive: false).hasMatch(path);
+      final text = isImage
+          ? throw DocReadException('الصورة تُقرأ بالذكاء الاصطناعي فقط.', scanned: true)
+          : await withBusy(context, 'يقرأ المستند…', () => readAnyDocument(f));
+      app.storage.addDocument(c, f);
       c.sourceText = text;
       widget.s.changed(rebuild: true);
       if (mounted) toast(context, 'قُرئ المستند (${text.split(RegExp(r'\s+')).length} كلمة) وحُفظت نسخة في مجلد الدعوى.');
     } on DocReadException catch (e) {
-      if (mounted) toast(context, e.message, error: true);
+      if (!mounted) return;
+      if (e.scanned && app.ai != null && app.settings.allowRawFiles) {
+        final ok = await confirm(context, 'قراءة الملف بالذكاء الاصطناعي؟',
+            'الملف ممسوح ضوئياً. سيُرسل كما هو دون إخفاء البيانات لتفريغ نصه، ثم يُحفظ النص على جهازك.', ok: 'إرسال وقراءة');
+        if (!ok || !mounted) return;
+        try {
+          final text = await withBusy(context, 'يفرّغ الذكاء الاصطناعي نص المستند…', () => app.ai!.transcribe(f));
+          app.storage.addDocument(c, f);
+          c.sourceText = text;
+          widget.s.changed(rebuild: true);
+          if (mounted) toast(context, 'فُرّغ نص المستند. راجعه قبل التحليل.');
+        } catch (e2) {
+          if (mounted) toast(context, e2.toString(), error: true);
+        }
+      } else {
+        toast(context, e.scanned && !app.settings.allowRawFiles
+            ? '${e.message}\nإرسال الملفات الممسوحة معطّل من الإعدادات.'
+            : e.message, error: true);
+      }
     } catch (e) {
       if (mounted) toast(context, 'تعذرت قراءة الملف: $e', error: true);
     }
@@ -243,6 +315,17 @@ class _DocStepState extends State<_DocStep> {
       'caseNo': g.caseNo, 'caseYear': g.caseYear, 'regNo': g.regNo, 'years': g.years, 'appealNo': g.appealNo,
       'appealYear': g.appealYear, 'sessionDate': g.sessionDate, 'committeeName': g.committee, 'plaintiff': g.plaintiff,
     });
+    if (c.kind.isJudgment) {
+      final j = guessJudgment(c.sourceText);
+      if (c.judgmentCircuit.isEmpty && (j.circuit ?? '').isNotEmpty) c.judgmentCircuit = j.circuit!;
+      if (c.judgmentCourt.isEmpty && (j.court ?? '').isNotEmpty) c.judgmentCourt = j.court!;
+      if (c.judgmentSession.isEmpty && (j.session ?? '').isNotEmpty) c.judgmentSession = j.session!;
+      if (c.judgmentOperative.isEmpty && (j.operative ?? '').isNotEmpty) c.judgmentOperative = j.operative!;
+      if (c.judgmentReasons.isEmpty && j.reasons.isNotEmpty) c.judgmentReasons = j.reasons;
+      widget.s.changed(rebuild: true);
+      toast(context, 'استُخرجت بيانات الحكم المتاحة. أوجه التعقيب تُكتب يدوياً أو بالذكاء الاصطناعي.');
+      return;
+    }
     final pts = extractPoints(c.sourceText);
     await _setPoints(pts, 'التحليل الأوفلاين');
   }
@@ -257,6 +340,14 @@ class _DocStepState extends State<_DocStep> {
           () => ai.analyze(c, c.sourceText, anonymize: app.settings.anonymize));
       _fillInfo(info.map((k, v) => MapEntry(k, v?.toString())));
       if (c.kind == MemoKind.expertReply && c.expertResult.isEmpty) c.expertResult = info['expertResult']?.toString() ?? '';
+      if (c.kind.isJudgment) {
+        String v(String k) => (info[k] ?? '').toString().trim();
+        if (c.judgmentCourt.isEmpty) c.judgmentCourt = v('judgmentCourt');
+        if (c.judgmentCircuit.isEmpty) c.judgmentCircuit = v('judgmentCircuit');
+        if (c.judgmentSession.isEmpty) c.judgmentSession = v('judgmentSession');
+        if (c.judgmentOperative.isEmpty) c.judgmentOperative = v('judgmentOperative');
+        if (c.judgmentReasons.isEmpty) c.judgmentReasons = List<String>.from(info['judgmentReasons'] ?? const []);
+      }
       await _setPoints(pts, 'الذكاء الاصطناعي');
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
@@ -311,13 +402,13 @@ class _DocStepState extends State<_DocStep> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final what = c.kind == MemoKind.expertReply ? 'تقرير الخبير' : 'عريضة الدعوى';
+    final what = c.kind.documentName;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SectionLabel('أضف $what'),
       LuxCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            FilledButton.icon(onPressed: _pick, icon: const Icon(Icons.upload_file), label: const Text('إضافة ملف Word أو نص')),
+            FilledButton.icon(onPressed: _pick, icon: const Icon(Icons.upload_file), label: const Text('إضافة ملف Word أو PDF')),
             const SizedBox(width: 12),
             const Text('أو الصق النص في الخانة أدناه.', style: TextStyle(color: Lux.muted)),
             const Spacer(),
@@ -339,8 +430,11 @@ class _DocStepState extends State<_DocStep> {
             },
           ),
           const SizedBox(height: 6),
-          const Text('ملفات PDF المصوّرة تُضاف في نسخة لاحقة؛ انسخ نصها هنا مؤقتاً.',
-              style: TextStyle(color: Lux.faint, fontSize: 12)),
+          Text(
+              app.settings.allowRawFiles
+                  ? 'ملفات PDF النصية وdoc تُقرأ عبر Word على جهازك. الممسوحة ضوئياً والصور تُقرأ بالذكاء الاصطناعي بعد موافقتك.'
+                  : 'ملفات PDF النصية وdoc تُقرأ عبر Word على جهازك. الممسوحة ضوئياً: الصق نصها، أو اسمح بقراءتها بالذكاء الاصطناعي من الإعدادات.',
+              style: const TextStyle(color: Lux.faint, fontSize: 12)),
         ]),
       ),
       const SizedBox(height: 22),
@@ -356,8 +450,11 @@ class _DocStepState extends State<_DocStep> {
                 Text('تحليل أوفلاين', style: TextStyle(fontFamily: Lux.heading, fontSize: 20)),
               ]),
               const SizedBox(height: 6),
-              const Text('يقرأ العناوين المرتبة وأفعال النعي والمبالغ، ويقترح لكل وجه دفعاً من مكتبتك. لا يخرج شيء من جهازك.',
-                  style: TextStyle(color: Lux.muted, height: 1.6)),
+              Text(
+                  c.kind.isJudgment
+                      ? 'يستخرج الدائرة والجلسة والمنطوق والأسباب من نص الحكم. لا يخرج شيء من جهازك.'
+                      : 'يقرأ العناوين المرتبة وأفعال النعي والمبالغ، ويقترح لكل وجه دفعاً من مكتبتك. لا يخرج شيء من جهازك.',
+                  style: const TextStyle(color: Lux.muted, height: 1.6)),
               const SizedBox(height: 14),
               FilledButton(onPressed: _analyzeOffline, child: const Text('تحليل الآن')),
             ]),
@@ -387,7 +484,7 @@ class _DocStepState extends State<_DocStep> {
         ),
       ]),
       const SizedBox(height: 22),
-      widget.s.nextButton('التالي: الأوجه والدفوع'),
+      widget.s.nextButton('التالي: ${widget.s.steps[2]}'),
     ]);
   }
 }
@@ -414,16 +511,32 @@ class _PointsStepState extends State<_PointsStep> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SectionLabel(c.kind == MemoKind.expertReply ? 'أوجه الرد على تقرير الخبير' : 'أوجه النعي والرد عليها',
-          trailing: FilledButton.icon(
-            onPressed: () {
-              c.points.add(DisputePoint(title: 'وجه جديد'));
-              open = c.points.length - 1;
-              _rebuild();
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة وجه'),
-          )),
+      SectionLabel(
+          switch (c.kind) {
+            MemoKind.petitionReply => 'أوجه النعي والرد عليها',
+            MemoKind.expertReply => 'أوجه الرد على تقرير الخبير',
+            MemoKind.judgmentOpinion => 'أوجه التعقيب على الحكم',
+            MemoKind.appeal => 'أسباب الطعن على الحكم',
+          },
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (app.ai != null && c.points.isNotEmpty) ...[
+              OutlinedButton.icon(
+                onPressed: () => _draftAll(app),
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('صياغة كل الأوجه'),
+              ),
+              const SizedBox(width: 10),
+            ],
+            FilledButton.icon(
+              onPressed: () {
+                c.points.add(DisputePoint(title: c.kind == MemoKind.appeal ? 'سبب جديد' : 'وجه جديد'));
+                open = c.points.length - 1;
+                _rebuild();
+              },
+              icon: const Icon(Icons.add),
+              label: Text(c.kind == MemoKind.appeal ? 'إضافة سبب' : 'إضافة وجه'),
+            ),
+          ])),
       if (c.points.isEmpty)
         const EmptyState(
           icon: Icons.list_alt_outlined,
@@ -483,6 +596,34 @@ class _PointsStepState extends State<_PointsStep> {
       const SizedBox(height: 10),
       widget.s.nextButton('التالي: الوقائع والطلبات'),
     ]);
+  }
+
+  Future<void> _draftAll(AppState app) async {
+    final empty = [for (final p in c.points) if (!p.response.any((r) => r.trim().isNotEmpty)) p];
+    var targets = empty;
+    if (empty.isEmpty) {
+      final ok = await confirm(context, 'إعادة صياغة كل الأوجه؟',
+          'كل الأوجه لها ردود. ستُستبدل الردود الحالية بصياغة جديدة (${c.points.length} طلبات).', ok: 'إعادة الصياغة');
+      if (!ok) return;
+      targets = List.of(c.points);
+    }
+    var done = 0;
+    for (final p in targets) {
+      if (!mounted) return;
+      final ex = matchDefenses('${p.title}\n${p.claim}\n${p.source}', app.library, c.kind).map((m) => m.defense).toList();
+      try {
+        final (resp, concl) = await withBusy(context, 'يصوغ الذكاء الاصطناعي ${done + 1} من ${targets.length}: «${p.title}»…',
+            () => app.ai!.draftResponse(c, p, ex, anonymize: app.settings.anonymize));
+        p.response = resp.map(fixTanween).toList();
+        if (concl.trim().isNotEmpty) p.conclusion = fixTanween(concl);
+        done++;
+        _rebuild();
+      } catch (e) {
+        if (mounted) toast(context, 'توقفت الصياغة عند «${p.title}»: $e', error: true);
+        return;
+      }
+    }
+    if (mounted) toast(context, 'صيغ $done ${done == 1 ? 'وجه' : 'أوجه'}. راجع كل رد وطابقه بالأوراق.');
   }
 
   Future<void> _saveToLibrary(DisputePoint p) async {
@@ -550,7 +691,7 @@ class _PointCard extends StatelessWidget {
               GoldTitle(ordinalAr(index + 1), size: 20),
               const SizedBox(width: 14),
               Expanded(
-                child: Text(kind == MemoKind.expertReply ? p.title : 'بشأن ${p.title}',
+                child: Text(kind == MemoKind.petitionReply ? 'بشأن ${p.title}' : p.title,
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
               ),
               if (p.amount.isNotEmpty) ...[Chip2('${p.amount} ج', color: Lux.muted), const SizedBox(width: 8)],
@@ -570,7 +711,15 @@ class _PointCard extends StatelessWidget {
               const Divider(),
               const SizedBox(height: 8),
               Wrap(spacing: 14, runSpacing: 14, children: [
-                LuxField(label: 'عنوان الوجه (بعد «بشأن»)', value: p.title, width: 520, onChanged: (v) {
+                LuxField(
+                    label: switch (kind) {
+                      MemoKind.petitionReply => 'عنوان الوجه (بعد «بشأن»)',
+                      MemoKind.appeal => 'عنوان السبب',
+                      _ => 'عنوان الوجه',
+                    },
+                    value: p.title,
+                    width: 520,
+                    onChanged: (v) {
                   p.title = v;
                   onChanged();
                 }),
@@ -625,8 +774,12 @@ class _PointCard extends StatelessWidget {
               }),
               const SizedBox(height: 16),
               LuxField(
-                label: kind == MemoKind.expertReply ? 'تمهيد الوجه (اختياري)' : 'نعي الطاعن كما يُكتب في المذكرة',
-                hint: 'ينعى الطاعن على قرار اللجنة …',
+                label: switch (kind) {
+                  MemoKind.petitionReply => 'نعي الطاعن كما يُكتب في المذكرة',
+                  MemoKind.expertReply => 'تمهيد الوجه (اختياري)',
+                  _ => 'ما قضى به الحكم في هذه الجزئية (اختياري)',
+                },
+                hint: kind == MemoKind.petitionReply ? 'ينعى الطاعن على قرار اللجنة …' : null,
                 value: p.claim,
                 lines: 3,
                 onChanged: (v) {
@@ -636,8 +789,8 @@ class _PointCard extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               LuxField(
-                label: 'الرد (افصل بين الفقرات بسطر فارغ)',
-                hint: 'وهذا النعي مردود عليه ، ذلك أن الثابت من الأوراق …',
+                label: kind.isJudgment ? 'التعقيب وبيان وجه المخالفة (افصل بين الفقرات بسطر فارغ)' : 'الرد (افصل بين الفقرات بسطر فارغ)',
+                hint: kind.isJudgment ? 'أقام الحكم قضاءه على … في حين أن الثابت من الأوراق …' : 'وهذا النعي مردود عليه ، ذلك أن الثابت من الأوراق …',
                 helper: 'لإبراز عبارة ضعها بين نجمتين: **هكذا**. و«وهذا النعي مردود عليه» تُبرز تلقائياً.',
                 value: parasToText(p.response),
                 lines: 8,
@@ -648,7 +801,7 @@ class _PointCard extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               LuxField(
-                label: 'الخلاصة (فارغة = العبارة الافتراضية)',
+                label: kind == MemoKind.petitionReply ? 'الخلاصة (فارغة = العبارة الافتراضية)' : 'الخلاصة (اختيارية)',
                 value: p.conclusion,
                 lines: 2,
                 onChanged: (v) {
@@ -661,7 +814,7 @@ class _PointCard extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onAi,
                   icon: const Icon(Icons.auto_awesome_outlined),
-                  label: const Text('صياغة الرد بالذكاء الاصطناعي'),
+                  label: Text(kind.isJudgment ? 'صياغة التعقيب بالذكاء الاصطناعي' : 'صياغة الرد بالذكاء الاصطناعي'),
                 ),
                 const SizedBox(width: 10),
                 TextButton.icon(onPressed: onSaveToLibrary, icon: const Icon(Icons.bookmark_add_outlined), label: const Text('حفظ كدفع في المكتبة')),
@@ -693,22 +846,52 @@ class _FactsStepState extends State<_FactsStep> {
     final table = c.decisionTable;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SectionLabel('الوقائع',
-          trailing: TextButton.icon(
-            onPressed: () {
-              c.facts = defaultFacts(c, ph);
-              c.decisionAfterTable = defaultAfterTable(c, ph);
-              widget.s.changed(rebuild: true);
-            },
-            icon: const Icon(Icons.auto_fix_high_outlined),
-            label: const Text('الصياغة الافتتاحية المعتادة'),
-          )),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (app.ai != null)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  if (c.facts.isNotEmpty &&
+                      !await confirm(context, 'استبدال الوقائع؟', 'ستُستبدل فقرات الوقائع الحالية بصياغة جديدة من المستند.',
+                          ok: 'استبدال')) {
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  try {
+                    final f = await withBusy(context, 'يصوغ الذكاء الاصطناعي الوقائع من المستند…',
+                        () => app.ai!.draftFacts(c, anonymize: app.settings.anonymize));
+                    c.facts = f.map(fixTanween).toList();
+                    widget.s.changed(rebuild: true);
+                  } catch (e) {
+                    if (context.mounted) toast(context, e.toString(), error: true);
+                  }
+                },
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: const Text('صياغة الوقائع بالذكاء الاصطناعي'),
+              ),
+            if (c.kind == MemoKind.petitionReply) ...[
+              const SizedBox(width: 8),
+              TextButton.icon(
+                onPressed: () {
+                  c.facts = defaultFacts(c, ph);
+                  c.decisionAfterTable = defaultAfterTable(c, ph);
+                  widget.s.changed(rebuild: true);
+                },
+                icon: const Icon(Icons.auto_fix_high_outlined),
+                label: const Text('الصياغة الافتتاحية المعتادة'),
+              ),
+            ],
+          ])),
       LuxCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           LuxField(
             label: 'الوقائع قبل جدول القرار (فقرة لكل سطر فارغ)',
             value: parasToText(c.facts),
             lines: 5,
-            helper: isExpert ? null : 'إن تركتها فارغة تُكتب الافتتاحية المعتادة من بيانات اللجنة تلقائياً.',
+            helper: switch (c.kind) {
+              MemoKind.petitionReply => 'إن تركتها فارغة تُكتب الافتتاحية المعتادة من بيانات اللجنة تلقائياً.',
+              MemoKind.appeal => 'إن تركتها فارغة تُكتب فقرة افتتاحية عن إقامة الدعوى، ثم بيانات الحكم ومنطوقه تلقائياً.',
+              _ => 'بيانات الحكم ومنطوقه وأسبابه تُكتب بعد الوقائع تلقائياً من خطوة «بيانات الدعوى».',
+            },
             onChanged: (v) {
               c.facts = textToParas(v);
               widget.s.changed();
@@ -824,12 +1007,14 @@ class _FactsStepState extends State<_FactsStep> {
             },
           ),
         ),
-      ] else ...[
+      ] else if (c.kind != MemoKind.judgmentOpinion) ...[
         const SectionLabel('الناحية الشكلية'),
         LuxCard(
           child: LuxField(
             label: 'نص الناحية الشكلية',
-            helper: 'فارغ = ترك الناحية الشكلية لتقدير المحكمة (الصياغة المعتادة). أدخل الدفع الشكلي هنا إن وُجد.',
+            helper: c.kind == MemoKind.appeal
+                ? 'فارغ = «صدر الحكم المطعون فيه بجلسة … والطعن مقام في الميعاد …». عدّله إن احتاج.'
+                : 'فارغ = ترك الناحية الشكلية لتقدير المحكمة (الصياغة المعتادة). أدخل الدفع الشكلي هنا إن وُجد.',
             value: c.formalSection,
             lines: 3,
             onChanged: (v) {
@@ -855,8 +1040,10 @@ class _FactsStepState extends State<_FactsStep> {
           ),
           const SizedBox(height: 14),
           LuxField(
-            label: 'الطلبات (طلب في كل فقرة)',
-            helper: 'فارغة = الطلبات المعتادة. لعنوان مجموعة اكتب في أوله #، مثل: # أولاً – بصفة أصلية :',
+            label: c.kind == MemoKind.judgmentOpinion ? 'الرأي (بند في كل فقرة)' : 'الطلبات (طلب في كل فقرة)',
+            helper: c.kind == MemoKind.judgmentOpinion
+                ? 'فارغ = الرأي بالطعن على الحكم وطلب وقف تنفيذه. لعنوان مجموعة اكتب في أوله #.'
+                : 'فارغة = الطلبات المعتادة. لعنوان مجموعة اكتب في أوله #، مثل: # أولاً – بصفة أصلية :',
             value: parasToText(c.requests),
             lines: 3,
             onChanged: (v) {
@@ -884,6 +1071,29 @@ class _MemoStep extends StatefulWidget {
 class _MemoStepState extends State<_MemoStep> {
   CaseFile get c => widget.s.c;
   ExportResult? last;
+  List<AiReviewItem>? review;
+
+  Future<void> _review(AppState app, List<Block> blocks) async {
+    final text = blocks.whereType<ParaBlock>().map((b) => b.text).join('\n');
+    try {
+      final r = await withBusy(context, 'يراجع الذكاء الاصطناعي المذكرة مراجعة قانونية…',
+          () => app.ai!.reviewMemo(c, text, anonymize: app.settings.anonymize));
+      setState(() => review = r);
+      if (mounted && r.isEmpty) toast(context, 'لا ملاحظات من المراجعة.');
+    } catch (e) {
+      if (mounted) toast(context, e.toString(), error: true);
+    }
+  }
+
+  Future<void> _makeAppeal(AppState app) async {
+    final ok = await confirm(context, 'إنشاء مذكرة الطعن؟',
+        'تُنشأ مذكرة طعن جديدة بنفس بيانات الدعوى والحكم وأوجه التعقيب (أسباباً للطعن)، وتبقى مذكرة الرأي كما هي.',
+        ok: 'إنشاء');
+    if (!ok || !mounted) return;
+    widget.s.saveNow();
+    final n = app.newCaseFrom(c, MemoKind.appeal);
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => CaseScreen(caseId: n.id)));
+  }
 
   Future<void> _export(bool pdf) async {
     final app = context.read<AppState>();
@@ -915,7 +1125,7 @@ class _MemoStepState extends State<_MemoStep> {
         flex: 3,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const SectionLabel('معاينة النص'),
-          MemoPreview(c: c, blocks: blocks, letterhead: app.settings.letterhead),
+          MemoPreview(c: c, blocks: blocks, letterhead: app.settings.letterhead, title: app.phrases.title(c.kind)),
         ]),
       ),
       const SizedBox(width: 24),
@@ -956,7 +1166,64 @@ class _MemoStepState extends State<_MemoStep> {
               const SizedBox(height: 6),
               const Text('كل نسخة تُحفظ بإصدار جديد (v1، v2 …) ولا تُمحى النسخ السابقة.',
                   style: TextStyle(color: Lux.faint, fontSize: 12, height: 1.6)),
+              if (hasTpl && c.kind.fallback != null && !app.storage.hasOwnTemplate(c.kind))
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text('تُخرج على قالب الرد على تقرير الخبير بعنوان هذه المرحلة، لحين استيراد قالب خاص بها.',
+                      style: TextStyle(color: Lux.faint, fontSize: 12, height: 1.6)),
+                ),
             ]),
+          ),
+          if (c.kind == MemoKind.judgmentOpinion) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _makeAppeal(app),
+              icon: const Icon(Icons.gavel),
+              label: const Text('إنشاء مذكرة الطعن من هذا الملف'),
+            ),
+          ],
+          const SizedBox(height: 18),
+          SectionLabel('مراجعة قانونية بالذكاء الاصطناعي',
+              trailing: app.ai == null
+                  ? null
+                  : IconButton(
+                      tooltip: 'مراجعة',
+                      onPressed: () => _review(app, blocks),
+                      icon: const Icon(Icons.fact_check_outlined, color: Lux.goldLight))),
+          LuxCard(
+            child: app.ai == null
+                ? const Text('فعّل الذكاء الاصطناعي من الإعدادات لمراجعة المذكرة قبل التوقيع.',
+                    style: TextStyle(color: Lux.faint, height: 1.6))
+                : review == null
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        const Text('يراجع الهيكل، وترتيب الدفوع، واتساق الأرقام والتواريخ، والمواد غير الموثقة، والصياغة.',
+                            style: TextStyle(color: Lux.muted, height: 1.6, fontSize: 13)),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => _review(app, blocks),
+                          icon: const Icon(Icons.fact_check_outlined),
+                          label: const Text('راجع المذكرة'),
+                        ),
+                      ])
+                    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        if (review!.isEmpty) const Text('لا ملاحظات.', style: TextStyle(color: Lux.ok)),
+                        for (final r in review!)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Row(children: [
+                                Chip2(r.level, color: r.major ? Lux.danger : Lux.goldLight),
+                                const SizedBox(width: 8),
+                                Expanded(child: Text(r.where, style: const TextStyle(color: Lux.muted, fontSize: 12.5))),
+                              ]),
+                              const SizedBox(height: 4),
+                              SelectableText(r.issue, style: const TextStyle(height: 1.6, fontSize: 13.5)),
+                              if (r.fix.trim().isNotEmpty)
+                                SelectableText('المقترح: ${r.fix}',
+                                    style: const TextStyle(height: 1.6, fontSize: 13, color: Lux.goldLight)),
+                            ]),
+                          ),
+                      ]),
           ),
           const SizedBox(height: 18),
           const SectionLabel('فحص قبل الإخراج'),
@@ -1057,5 +1324,192 @@ class _RefsPanelState extends State<_RefsPanel> {
             ),
       ]),
     );
+  }
+}
+
+// ───── ميعاد الطعن ─────
+
+/// يحسب آخر موعد تقديري للطعن: ستون يوماً من تاريخ جلسة الحكم (للتحقق دائماً).
+class _Deadline extends StatelessWidget {
+  const _Deadline({required this.session});
+  final String session;
+
+  static DateTime? parse(String s) {
+    final m = RegExp(r'(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})').firstMatch(toWesternDigits(s));
+    if (m == null) return null;
+    final d = int.parse(m.group(1)!), mo = int.parse(m.group(2)!), y = int.parse(m.group(3)!);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    return DateTime(y, mo, d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = parse(session);
+    if (d == null) {
+      return const Text('أدخل تاريخ جلسة الحكم (يوم/شهر/سنة) ليظهر آخر موعد تقديري للطعن.',
+          style: TextStyle(color: Lux.faint, fontSize: 12.5));
+    }
+    final last = d.add(const Duration(days: 60));
+    final today = DateTime.now();
+    final left = DateTime(last.year, last.month, last.day).difference(DateTime(today.year, today.month, today.day)).inDays;
+    String two(int x) => x.toString().padLeft(2, '0');
+    final color = left < 0 ? Lux.danger : (left <= 10 ? Lux.goldLight : Lux.ok);
+    return Row(children: [
+      Icon(Icons.event_outlined, size: 18, color: color),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          'آخر موعد تقديري للطعن: ${two(last.day)}/${two(last.month)}/${last.year} '
+          '(${left < 0 ? 'انقضى منذ ${-left} يوماً' : 'باقٍ $left يوماً'}) — ستون يوماً من تاريخ الحكم، ويُتحقق منه قبل الاعتماد.',
+          style: TextStyle(color: color, fontSize: 12.5, height: 1.6),
+        ),
+      ),
+    ]);
+  }
+}
+
+// ───────────── ٦) المساعد الذكي ─────────────
+
+class _ChatStep extends StatefulWidget {
+  const _ChatStep({required this.s});
+  final _CaseScreenState s;
+  @override
+  State<_ChatStep> createState() => _ChatStepState();
+}
+
+class _ChatStepState extends State<_ChatStep> {
+  CaseFile get c => widget.s.c;
+  final _ctrl = TextEditingController();
+  bool _busy = false;
+
+  static const _suggestions = [
+    'ما أقوى دفع شكلي يمكن إثارته في هذه الدعوى؟',
+    'رتّب الأوجه من الأقوى إلى الأضعف مع السبب.',
+    'ما المستندات التي أحتاج إرفاقها لدعم الرد؟',
+    'اقترح صياغة أقوى للخاتمة.',
+  ];
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send(AppState app, String q) async {
+    q = q.trim();
+    if (q.isEmpty || _busy) return;
+    final history = List.of(c.chat);
+    setState(() {
+      c.chat.add(ChatMsg(fromUser: true, text: q));
+      _busy = true;
+      _ctrl.clear();
+    });
+    widget.s.changed();
+    try {
+      final a = await app.ai!.chat(c, history, q, anonymize: app.settings.anonymize);
+      if (!mounted) return;
+      setState(() => c.chat.add(ChatMsg(fromUser: false, text: fixTanween(a))));
+      widget.s.changed();
+    } catch (e) {
+      if (mounted) toast(context, e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    if (app.ai == null) {
+      return const EmptyState(
+        icon: Icons.auto_awesome_outlined,
+        title: 'المساعد الذكي غير مفعّل',
+        text: 'فعّل الذكاء الاصطناعي وأضف مفتاحك من الإعدادات، ثم اسأله عن الدعوى: الدفوع الأقوى، الثغرات، الصياغة، والمستندات اللازمة.',
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SectionLabel('اسأل عن هذه الدعوى',
+          trailing: c.chat.isEmpty
+              ? null
+              : TextButton.icon(
+                  onPressed: () async {
+                    if (await confirm(context, 'مسح المحادثة؟', 'تُحذف محادثة هذه الدعوى من جهازك.', ok: 'مسح', danger: true)) {
+                      setState(() => c.chat.clear());
+                      widget.s.changed();
+                    }
+                  },
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  label: const Text('مسح المحادثة'),
+                )),
+      Text(
+          app.settings.anonymize
+              ? 'يطّلع المساعد على بيانات الدعوى ونص المستند بعد إخفاء اسم الطاعن والأرقام المعرِّفة. تُحفظ المحادثة على جهازك.'
+              : 'تنبيه: إخفاء البيانات مغلق من الإعدادات. تُحفظ المحادثة على جهازك.',
+          style: const TextStyle(color: Lux.faint, fontSize: 12.5)),
+      const SizedBox(height: 14),
+      if (c.chat.isEmpty)
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final q in _suggestions)
+            ActionChip(
+              backgroundColor: Lux.cardHi,
+              side: const BorderSide(color: Lux.line),
+              avatar: const Icon(Icons.lightbulb_outline, size: 18, color: Lux.gold),
+              label: Text(q, style: const TextStyle(color: Lux.ivory)),
+              onPressed: () => _send(app, q),
+            ),
+        ]),
+      for (final m in c.chat)
+        Align(
+          alignment: m.fromUser ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 820),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            decoration: BoxDecoration(
+              color: m.fromUser ? const Color(0xFF2A2416) : Lux.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: m.fromUser ? Lux.goldDeep : Lux.line),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(m.fromUser ? 'أنت' : 'المساعد',
+                  style: TextStyle(color: m.fromUser ? Lux.goldLight : Lux.gold, fontSize: 12, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              SelectableText(m.text, style: const TextStyle(height: 1.8, fontSize: 14.5)),
+            ]),
+          ),
+        ),
+      if (_busy)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Row(children: [
+            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Lux.gold)),
+            SizedBox(width: 10),
+            Text('يفكر المساعد…', style: TextStyle(color: Lux.muted)),
+          ]),
+        ),
+      const SizedBox(height: 10),
+      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(
+          child: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.enter, control: true): () => _send(app, _ctrl.text),
+            },
+            child: TextField(
+              controller: _ctrl,
+              minLines: 1,
+              maxLines: 5,
+              textInputAction: TextInputAction.newline,
+              decoration: const InputDecoration(hintText: 'اكتب سؤالك… (Ctrl+Enter للإرسال)'),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        FilledButton.icon(
+          onPressed: _busy ? null : () => _send(app, _ctrl.text),
+          icon: const Icon(Icons.send),
+          label: const Text('إرسال'),
+        ),
+      ]),
+    ]);
   }
 }

@@ -44,11 +44,19 @@ Map<String, String> caseTokens(CaseFile c) => {
 
 /// [logoPng]: شعار بديل بصيغة PNG مع عرضه وارتفاعه بالبكسل (لضبط النسبة).
 List<int> buildDocx(List<int> templateBytes, CaseFile c, List<Block> blocks,
-    {Letterhead? letterhead, (List<int>, int, int)? logoPng}) {
+    {Letterhead? letterhead, (List<int>, int, int)? logoPng, Map<String, String> extraTokens = const {}}) {
   final archive = ZipDecoder().decodeBytes(templateBytes);
   final docEntry = archive.findFile('word/document.xml');
   if (docEntry == null) throw TemplateException('ملف القالب غير صالح.');
-  final tokens = {...caseTokens(c), ...(letterhead ?? Letterhead()).tokens()};
+  final ph = Phrases(null);
+  final tokens = {
+    ...caseTokens(c),
+    ...(letterhead ?? Letterhead()).tokens(),
+    '⟦MEMO_TITLE⟧': ph.title(c.kind),
+    '⟦MEMO_TITLE_PLAIN⟧': ph.plainTitle(c.kind),
+    '⟦LBL_PARTY⟧': c.kind == MemoKind.appeal ? 'المطعون ضده' : 'اسم الطاعن',
+    ...extraTokens,
+  };
   final logoTarget = logoPng == null ? null : _letterheadLogo(archive);
 
   var docXml = utf8.decode(docEntry.content as List<int>);

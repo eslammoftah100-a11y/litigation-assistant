@@ -3,14 +3,28 @@ library;
 
 import 'dart:convert';
 
-/// نوع المذكرة (مراحل الدعوى). النسخة الأولى تبني الرد على العريضة والرد على تقرير الخبير.
+/// نوع المذكرة (مراحل الدعوى).
 enum MemoKind {
-  petitionReply('الرد على عريضة الدعوى', 'قالب_الرد_على_العريضة.docx'),
-  expertReply('الرد على تقرير الخبير', 'قالب_الرد_على_تقرير_الخبير.docx');
+  petitionReply('الرد على عريضة الدعوى', 'قالب_الرد_على_العريضة.docx', 'عريضة الدعوى'),
+  expertReply('الرد على تقرير الخبير', 'قالب_الرد_على_تقرير_الخبير.docx', 'تقرير الخبير'),
+  judgmentOpinion('الرأي في الحكم', 'قالب_الرأي_في_الحكم.docx', 'الحكم'),
+  appeal('الطعن على الحكم', 'قالب_الطعن_على_الحكم.docx', 'الحكم المطعون فيه');
 
-  const MemoKind(this.label, this.templateFile);
+  const MemoKind(this.label, this.templateFile, this.documentName);
   final String label;
   final String templateFile;
+
+  /// اسم المستند الذي تبدأ منه المرحلة.
+  final String documentName;
+
+  /// مراحل تقوم على حكم صادر (لها بيانات الحكم).
+  bool get isJudgment => this == judgmentOpinion || this == appeal;
+
+  /// المراحل التي هيكلها كهيكل الرد على تقرير الخبير (بلا ناحية شكلية ولا نعي).
+  bool get expertLike => this != petitionReply;
+
+  /// القالب البديل إن لم يُستورد قالب خاص بالمرحلة.
+  MemoKind? get fallback => isJudgment ? expertReply : null;
 
   static MemoKind parse(String? s) =>
       MemoKind.values.firstWhere((k) => k.name == s, orElse: () => MemoKind.petitionReply);
@@ -107,6 +121,14 @@ class CaseFile {
     List<String>? decisionAfterTable,
     this.formalSection = '',
     this.expertResult = '',
+    this.judgmentCourt = '',
+    this.judgmentCircuit = '',
+    this.judgmentSession = '',
+    this.judgmentOperative = '',
+    List<String>? judgmentReasons,
+    this.judgmentNotifiedOn = '',
+    this.linkedCaseId = '',
+    List<ChatMsg>? chat,
     List<String>? closing,
     List<String>? requests,
     List<DisputePoint>? points,
@@ -116,6 +138,8 @@ class CaseFile {
     DateTime? updatedAt,
   })  : facts = facts ?? [],
         decisionAfterTable = decisionAfterTable ?? [],
+        judgmentReasons = judgmentReasons ?? [],
+        chat = chat ?? [],
         closing = closing ?? [],
         requests = requests ?? [],
         points = points ?? [],
@@ -149,6 +173,26 @@ class CaseFile {
 
   /// للرد على تقرير الخبير: النتيجة النهائية للتقرير.
   String expertResult;
+
+  // بيانات الحكم (الرأي في الحكم والطعن)
+  String judgmentCourt;
+  String judgmentCircuit;
+  String judgmentSession;
+
+  /// منطوق الحكم بنصه.
+  String judgmentOperative;
+
+  /// أسباب الحكم (ملخصة أو بنصها).
+  List<String> judgmentReasons;
+
+  /// تاريخ إعلان الحكم أو العلم به (لحساب ميعاد الطعن).
+  String judgmentNotifiedOn;
+
+  /// الدعوى الأصلية التي أُنشئ منها هذا الملف (مثل الطعن من الرأي في الحكم).
+  String linkedCaseId;
+
+  /// محادثة المساعد الذكي حول هذه الدعوى.
+  List<ChatMsg> chat;
   List<String> closing;
   List<String> requests;
   List<DisputePoint> points;
@@ -192,6 +236,14 @@ class CaseFile {
         'decisionAfterTable': decisionAfterTable,
         'formalSection': formalSection,
         'expertResult': expertResult,
+        'judgmentCourt': judgmentCourt,
+        'judgmentCircuit': judgmentCircuit,
+        'judgmentSession': judgmentSession,
+        'judgmentOperative': judgmentOperative,
+        'judgmentReasons': judgmentReasons,
+        'judgmentNotifiedOn': judgmentNotifiedOn,
+        'linkedCaseId': linkedCaseId,
+        'chat': [for (final m in chat) m.toJson()],
         'closing': closing,
         'requests': requests,
         'points': [for (final p in points) p.toJson()],
@@ -220,6 +272,14 @@ class CaseFile {
         decisionAfterTable: List<String>.from(j['decisionAfterTable'] ?? const []),
         formalSection: j['formalSection'] ?? '',
         expertResult: j['expertResult'] ?? '',
+        judgmentCourt: j['judgmentCourt'] ?? '',
+        judgmentCircuit: j['judgmentCircuit'] ?? '',
+        judgmentSession: j['judgmentSession'] ?? '',
+        judgmentOperative: j['judgmentOperative'] ?? '',
+        judgmentReasons: List<String>.from(j['judgmentReasons'] ?? const []),
+        judgmentNotifiedOn: j['judgmentNotifiedOn'] ?? '',
+        linkedCaseId: j['linkedCaseId'] ?? '',
+        chat: [for (final m in (j['chat'] ?? const [])) ChatMsg.fromJson(m)],
         closing: List<String>.from(j['closing'] ?? const []),
         requests: List<String>.from(j['requests'] ?? const []),
         points: [for (final p in (j['points'] ?? const [])) DisputePoint.fromJson(p)],
@@ -230,6 +290,18 @@ class CaseFile {
       );
 
   String encode() => const JsonEncoder.withIndent('  ').convert(toJson());
+}
+
+/// رسالة في محادثة المساعد الذكي.
+class ChatMsg {
+  ChatMsg({required this.fromUser, required this.text, DateTime? at}) : at = at ?? DateTime.now();
+  final bool fromUser;
+  final String text;
+  final DateTime at;
+
+  Map<String, dynamic> toJson() => {'u': fromUser, 't': text, 'at': at.toIso8601String()};
+  factory ChatMsg.fromJson(Map<String, dynamic> j) =>
+      ChatMsg(fromUser: j['u'] == true, text: j['t'] ?? '', at: DateTime.tryParse(j['at'] ?? ''));
 }
 
 /// دفع في مكتبة الدفوع.
@@ -373,18 +445,23 @@ class AppSettings {
     this.aiEnabled = false,
     this.aiModel = 'claude-opus-5-5',
     this.anonymize = true,
+    this.allowRawFiles = false,
     Letterhead? letterhead,
   }) : letterhead = letterhead ?? Letterhead();
 
   bool aiEnabled;
   String aiModel;
   bool anonymize;
+
+  /// السماح بإرسال الملفات الممسوحة ضوئياً كما هي (لا يمكن إخفاء بياناتها قبل الإرسال).
+  bool allowRawFiles;
   Letterhead letterhead;
 
   Map<String, dynamic> toJson() => {
         'aiEnabled': aiEnabled,
         'aiModel': aiModel,
         'anonymize': anonymize,
+        'allowRawFiles': allowRawFiles,
         'letterhead': letterhead.toJson(),
       };
 
@@ -392,6 +469,7 @@ class AppSettings {
         aiEnabled: j['aiEnabled'] ?? false,
         aiModel: j['aiModel'] ?? 'claude-opus-5-5',
         anonymize: j['anonymize'] ?? true,
+        allowRawFiles: j['allowRawFiles'] ?? false,
         letterhead: Letterhead.fromJson(j['letterhead']),
       );
 }

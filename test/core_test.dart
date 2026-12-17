@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:convert';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litigation_assistant/core/analyzer.dart';
 import 'package:litigation_assistant/core/anonymizer.dart';
@@ -9,6 +11,7 @@ import 'package:litigation_assistant/core/docx_writer.dart';
 import 'package:litigation_assistant/core/memo_composer.dart';
 import 'package:litigation_assistant/core/models.dart';
 import 'package:litigation_assistant/core/references.dart';
+import 'package:litigation_assistant/core/storage.dart';
 
 /// عريضة تجريبية مصطنعة (لا تخص ممولاً حقيقياً).
 const samplePetition = '''
@@ -119,6 +122,75 @@ void main() {
     expect(text.contains('ًا'), isFalse);
   });
 
+  test('استخراج بيانات الحكم أوفلاين', () {
+    final g = guessJudgment(sampleJudgment);
+    expect(g.circuit, contains('الدائرة الأولى'));
+    expect(g.session, '15/11/2026');
+    expect(g.operative, contains('بإلغاء القرار المطعون فيه'));
+    expect(g.reasons.length, greaterThanOrEqualTo(2));
+  });
+
+  for (final kind in [MemoKind.judgmentOpinion, MemoKind.appeal]) {
+    test('بناء ${kind.label} على قالب تقرير الخبير', () {
+      final tplPath = Platform.environment['LA_TEMPLATE_EXPERT'];
+      if (tplPath == null || !File(tplPath).existsSync()) {
+        markTestSkipped('LA_TEMPLATE_EXPERT غير محدد');
+        return;
+      }
+      final g = guessJudgment(sampleJudgment);
+      final c = CaseFile(
+        id: 't${kind.index}',
+        kind: kind,
+        caseNo: '1111',
+        caseYear: '27',
+        plaintiff: 'شركة النموذج التجريبي للتجارة',
+        regNo: '000000000',
+        years: '2019',
+        committeeName: 'اللجنة المدمجة الثالثة',
+        appealNo: '1234',
+        appealYear: '2025',
+        judgmentCourt: g.court ?? '',
+        judgmentCircuit: g.circuit ?? '',
+        judgmentSession: g.session ?? '',
+        judgmentOperative: g.operative ?? '',
+        judgmentReasons: g.reasons,
+        points: [
+          DisputePoint(
+            title: 'مخالفة الحكم للثابت بالأوراق بشأن الإيرادات التقديرية',
+            response: ['أقام الحكم قضاءه على انتظام الدفاتر، في حين أن الثابت من تقرير الفحص أن الشركة لم تقدم مستندات التكاليف.'],
+          ),
+        ],
+      );
+      final blocks = composeMemo(c, Phrases(null));
+      final bytes = buildDocx(File(tplPath).readAsBytesSync(), c, blocks);
+      final out = File('${Platform.environment['LA_OUT_DIR'] ?? Directory.systemTemp.path}/memo_${kind.name}.docx')
+        ..writeAsBytesSync(bytes);
+      final text = docxToText(out.readAsBytesSync());
+      final xml = utf8.decode(ZipDecoder().decodeBytes(bytes).findFile('word/document.xml')!.content as List<int>);
+      expect(xml, contains(Phrases(null).title(kind)));
+      expect(text, contains('بإلغاء القرار المطعون فيه'));
+      expect(text.contains('⟦'), isFalse);
+      expect(text.contains('{'), isFalse, reason: 'رموز ناقصة: $text');
+      if (kind == MemoKind.appeal) {
+        expect(text, contains('السبب الأول'));
+        expect(text, contains('الناحية الشكلي'));
+        expect(text.contains('عدالة المحكمة'), isFalse);
+      } else {
+        expect(text, contains('الطعن على الحكم'));
+      }
+    });
+  }
+
+  test('حفظ المكتبة يحتفظ بالعبارات المعدلة', () {
+    final dir = Directory.systemTemp.createTempSync('la_lib_');
+    final st = Storage(dir)..ensure();
+    st.saveLibrary([], phrases: {'factsHeading': 'الوقائع المعدلة'});
+    st.saveLibrary([Defense(id: 'x', title: 'دفع')]);
+    final j = jsonDecode(st.libraryJson.readAsStringSync());
+    expect(j['phrases']['factsHeading'], 'الوقائع المعدلة');
+    expect((j['defenses'] as List).length, 1);
+  });
+
   test('مرجع المذكرات: التقسيم والبحث', () {
     final dir = Platform.environment['LA_SAMPLES'];
     if (dir == null || !Directory(dir).existsSync()) {
@@ -144,3 +216,25 @@ void main() {
     }
   });
 }
+
+const sampleJudgment = '''
+باسم الشعب
+مجلس الدولة
+محكمة القضاء الإداري بالبحيرة
+الدائرة الأولى ضرائب
+بالجلسة العلنية المنعقدة يوم الأحد الموافق 15/11/2026
+في الدعوى رقم 1111 لسنة 27 ق
+المقامة من / شركة النموذج التجريبي للتجارة
+
+المحكمة
+بعد الاطلاع على الأوراق وسماع الإيضاحات وبعد المداولة.
+
+وحيث إن المدعي يطلب الحكم بإلغاء قرار لجنة الطعن فيما تضمنه من إضافة إيرادات تقديرية عن سنة 2019 وما يترتب على ذلك من آثار.
+
+وحيث إن الثابت من تقرير الخبير المودع أن الشركة قدمت دفاتر منتظمة تؤيد إقرارها وأن الإيرادات المضافة لا سند لها من الأوراق.
+
+فلهذه الأسباب
+حكمت المحكمة بقبول الدعوى شكلاً، وفي الموضوع بإلغاء القرار المطعون فيه فيما تضمنه من إضافة الإيرادات التقديرية، وألزمت جهة الإدارة المصروفات.
+سكرتير المحكمة
+''';
+

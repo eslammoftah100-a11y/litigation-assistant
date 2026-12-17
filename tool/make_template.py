@@ -21,7 +21,7 @@ import zipfile
 from lxml import etree
 
 W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
-NS = {'w': W_NS}
+NS = {'w': W_NS, 'mc': 'http://schemas.openxmlformats.org/markup-compatibility/2006'}
 W = '{%s}' % W_NS
 
 
@@ -159,6 +159,10 @@ def fill_box(box):
             if len(cells) < 2:
                 continue
             label = norm(text(cells[0]))
+            if label == norm('اسم الطاعن'):
+                lps = cells[0].findall('w:p', NS)
+                for i, p in enumerate(lps):
+                    set_runs_text(p, '⟦LBL_PARTY⟧' if i == 0 else '')
             for lab, token in labels:
                 if norm(lab) == label:
                     for i, p in enumerate(cells[1].findall('w:p', NS)):
@@ -261,6 +265,21 @@ def build(src, dst, kind):
     pos += 1
     body.insert(pos, sig_tbl)
 
+    # عنوان المذكرة رمزٌ يملؤه التطبيق حسب المرحلة (بنفس تنسيق العنوان الأصلي)
+    # قد يقع العنوان في نفس فقرة مرساة الصندوق، فيُعالج على مستوى المقاطع (runs)
+    found = False
+    for t in list(doc.iter(W + 't')):
+        if not found and t.text and (norm(t.text) == 'مذكرة' or norm(t.text).startswith('مذكرة ب')):
+            t.text = '⟦MEMO_TITLE⟧'
+            run = t.getparent()
+            for sib in run.itersiblings():
+                if sib.tag == W + 'r' and sib.find('.//w:drawing', NS) is None and sib.find('.//mc:AlternateContent', NS) is None:
+                    for x in sib.iter(W + 't'):
+                        x.text = ''
+            found = True
+    if not found:
+        raise SystemExit('لم أجد عنوان المذكرة')
+
     files['word/document.xml'] = etree.tostring(doc, xml_declaration=True, encoding='UTF-8', standalone=True)
 
     # ترويسة التتابع: رقم الدعوى والسنة
@@ -269,6 +288,20 @@ def build(src, dst, kind):
             h = etree.fromstring(files[name])
             if 'في الدعوى رقم' in text(h) or 'تابع' in text(h):
                 ts = list(h.iter(W + 't'))
+                for k, t in enumerate(ts):
+                    if t.text and 'مذكرة' in t.text:
+                        if 'في الدعوى رقم' in t.text:
+                            t.text = re.sub(r'مذكرة.*?(?=\s*في الدعوى رقم)', '⟦MEMO_TITLE_PLAIN⟧', t.text, count=1)
+                        else:
+                            t.text = t.text[:t.text.index('مذكرة')] + '⟦MEMO_TITLE_PLAIN⟧ '
+                            para = next(a for a in t.iterancestors() if a.tag == W + 'p')
+                            same = list(para.iter(W + 't'))
+                            for x in same[same.index(t) + 1:]:
+                                if x.text and 'في الدعوى رقم' in x.text:
+                                    x.text = x.text[x.text.index('في الدعوى رقم'):]
+                                    break
+                                x.text = ''
+                        break
                 for i, t in enumerate(ts):
                     if t.text and 'في الدعوى رقم' in t.text:
                         nums = [x for x in ts[i + 1:] if x.text and x.text.strip()]

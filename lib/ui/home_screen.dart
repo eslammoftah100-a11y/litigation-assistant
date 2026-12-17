@@ -51,32 +51,36 @@ class HomeScreen extends StatelessWidget {
         ]),
         const SizedBox(height: 26),
         const SectionLabel('ابدأ عملاً جديداً'),
-        Row(children: [
-          for (final k in MemoKind.values) ...[
-            Expanded(
-              child: _Action(
-                icon: k == MemoKind.petitionReply ? Icons.gavel_outlined : Icons.fact_check_outlined,
+        GridView.count(
+          crossAxisCount: 4,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
+          childAspectRatio: 1.45,
+          children: [
+            for (final k in MemoKind.values)
+              _Action(
+                icon: switch (k) {
+                  MemoKind.petitionReply => Icons.gavel_outlined,
+                  MemoKind.expertReply => Icons.fact_check_outlined,
+                  MemoKind.judgmentOpinion => Icons.balance_outlined,
+                  MemoKind.appeal => Icons.account_balance_outlined,
+                },
                 title: k.label,
-                text: k == MemoKind.petitionReply
-                    ? 'أضف العريضة، فتُستخرج أوجه النعي وتُقترح الدفوع، ثم تُخرج مذكرة الدفاع على قالبك.'
-                    : 'أضف تقرير الخبير، ورد على نتيجته بالدفوع المناسبة في مذكرة على قالبك.',
+                text: switch (k) {
+                  MemoKind.petitionReply => 'أضف العريضة، فتُستخرج أوجه النعي وتُقترح الدفوع، ثم تُخرج مذكرة الدفاع على قالبك.',
+                  MemoKind.expertReply => 'أضف تقرير الخبير، ورد على نتيجته بالدفوع المناسبة في مذكرة على قالبك.',
+                  MemoKind.judgmentOpinion => 'أضف الحكم، فتُستخرج الدائرة والجلسة والمنطوق والأسباب، ثم التعقيب والانتهاء إلى الطعن.',
+                  MemoKind.appeal => 'مذكرة بالطعن على الحكم: وقائع، ناحية شكلية، أسباب الطعن، والطلبات.',
+                },
                 onTap: () {
                   final c = app.newCase(k);
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => CaseScreen(caseId: c.id)));
                 },
               ),
-            ),
-            const SizedBox(width: 16),
           ],
-          const Expanded(
-            child: _Action(
-              icon: Icons.balance_outlined,
-              title: 'الرأي في الحكم والطعن',
-              text: 'المرحلتان التاليتان في الخطة: إبداء الرأي في الحكم، وإعداد صحيفة الطعن.',
-              soon: true,
-            ),
-          ),
-        ]),
+        ),
         const SizedBox(height: 26),
         SectionLabel('آخر الدعاوى',
             trailing: TextButton(onPressed: () => onNavigate(1), child: const Text('كل الدعاوى'))),
@@ -148,18 +152,18 @@ class _Stat extends StatelessWidget {
 }
 
 class _Action extends StatelessWidget {
-  const _Action({required this.icon, required this.title, required this.text, this.onTap, this.soon = false});
+  const _Action({required this.icon, required this.title, required this.text, this.onTap});
   final IconData icon;
   final String title;
   final String text;
   final VoidCallback? onTap;
-  final bool soon;
+  final bool soon = false;
   @override
   Widget build(BuildContext context) => LuxCard(
         onTap: onTap,
         highlight: !soon,
         child: SizedBox(
-          height: 150,
+          height: 160,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Icon(icon, color: soon ? Lux.faint : Lux.goldLight, size: 28),

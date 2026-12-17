@@ -21,7 +21,12 @@ class ExportResult {
 /// اسم الملف بإصدار مرقّم: مذكرة_دفاع_1234_26_ق_v1.docx
 File nextMemoFile(Storage st, CaseFile c) {
   final dir = st.caseMemosDir(c)..createSync(recursive: true);
-  final kind = c.kind == MemoKind.expertReply ? 'مذكرة_رد_على_تقرير_الخبير' : 'مذكرة_دفاع';
+  final kind = switch (c.kind) {
+    MemoKind.petitionReply => 'مذكرة_دفاع',
+    MemoKind.expertReply => 'مذكرة_رد_على_تقرير_الخبير',
+    MemoKind.judgmentOpinion => 'مذكرة_رأي_في_الحكم',
+    MemoKind.appeal => 'مذكرة_أسباب_الطعن',
+  };
   final base = '${kind}_${c.caseNo.isEmpty ? 'بلا_رقم' : c.caseNo}_${c.caseYear.isEmpty ? '0' : c.caseYear}_ق';
   var v = 1;
   File f;
@@ -48,7 +53,9 @@ Future<ExportResult> exportMemo(Storage st, CaseFile c, AppSettings s, Phrases p
   }
   final blocks = composeMemo(c, ph);
   final bytes = buildDocx(tpl.readAsBytesSync(), c, blocks,
-      letterhead: s.letterhead, logoPng: loadLogo(s.letterhead.logoPath));
+      letterhead: s.letterhead,
+      logoPng: loadLogo(s.letterhead.logoPath),
+      extraTokens: {'⟦MEMO_TITLE⟧': ph.title(c.kind), '⟦MEMO_TITLE_PLAIN⟧': ph.plainTitle(c.kind)});
   final out = nextMemoFile(st, c)..writeAsBytesSync(bytes);
   if (!pdf) return ExportResult(out, null, null);
   try {

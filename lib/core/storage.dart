@@ -154,9 +154,18 @@ class Storage {
     }
   }
 
-  void saveLibrary(List<Defense> items) {
+  /// يحفظ المكتبة مع الإبقاء على العبارات الثابتة (phrases) ما لم تُمرَّر بدائلها.
+  void saveLibrary(List<Defense> items, {Map<String, dynamic>? phrases}) {
+    var keep = phrases;
+    if (keep == null) {
+      try {
+        final j = jsonDecode(libraryJson.readAsStringSync());
+        if (j is Map && j['phrases'] is Map) keep = Map<String, dynamic>.from(j['phrases']);
+      } catch (_) {}
+    }
     final data = const JsonEncoder.withIndent('  ').convert({
       'version': 1,
+      if (keep != null && keep.isNotEmpty) 'phrases': keep,
       'defenses': [for (final d in items) d.toJson()],
     });
     final tmp = File('${libraryJson.path}.tmp')..writeAsStringSync(data);
@@ -166,8 +175,17 @@ class Storage {
 
   // ───── القوالب ─────
 
-  File templateFor(MemoKind kind) => File(p.join(templates.path, kind.templateFile));
+  /// قالب المرحلة، أو القالب البديل (قالب الرد على تقرير الخبير) إن لم يُستورد قالب خاص بها.
+  File templateFor(MemoKind kind) {
+    final own = File(p.join(templates.path, kind.templateFile));
+    if (own.existsSync() || kind.fallback == null) return own;
+    return File(p.join(templates.path, kind.fallback!.templateFile));
+  }
+
   bool hasTemplate(MemoKind kind) => templateFor(kind).existsSync();
+
+  /// هل للمرحلة قالب خاص بها (لا البديل)؟
+  bool hasOwnTemplate(MemoKind kind) => File(p.join(templates.path, kind.templateFile)).existsSync();
 
   // ───── الإعدادات ─────
 

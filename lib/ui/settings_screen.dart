@@ -9,6 +9,7 @@ import '../core/ai_service.dart';
 import '../core/exporter.dart';
 import '../core/models.dart';
 import 'common.dart';
+import 'phrases_editor.dart';
 import 'theme.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -191,6 +192,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
         ),
         const SizedBox(height: 22),
+        SectionLabel('العبارات الثابتة في المذكرات',
+            trailing: FilledButton.icon(
+              onPressed: () => showPhrasesEditor(context),
+              icon: const Icon(Icons.edit_note),
+              label: const Text('تعديل العبارات'),
+            )),
+        LuxCard(
+          child: Text(
+            'عناوين المذكرات، والصيغ الافتتاحية، والناحية الشكلية، والخاتمة، والطلبات لكل مرحلة. '
+            'المعدّل منها: ${app.phrases.overrides.length}. أي خانة تتركها فارغة تعود إلى الصيغة الأصلية.',
+            style: const TextStyle(color: Lux.muted, height: 1.7),
+          ),
+        ),
+        const SizedBox(height: 22),
         const SectionLabel('الذكاء الاصطناعي (اختياري)'),
         LuxCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -217,6 +232,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('تجريد البيانات قبل الإرسال'),
               subtitle: const Text(
                 'يحذف اسم الطاعن ورقم التسجيل والرقم القومي والهواتف من النص قبل إرساله، ويعيدها إلى الرد على جهازك. الوقائع والمبالغ تُرسل كما هي.',
+                style: TextStyle(color: Lux.muted, height: 1.6),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: s.allowRawFiles,
+              onChanged: (v) {
+                s.allowRawFiles = v;
+                app.saveSettings();
+              },
+              title: const Text('قراءة الملفات الممسوحة ضوئياً بالذكاء الاصطناعي'),
+              subtitle: const Text(
+                'الملف الممسوح يُرسل كما هو لتفريغ نصه، فلا يمكن إخفاء بياناته قبل الإرسال. معطّل افتراضياً، ويُسأل عنه قبل كل ملف.',
                 style: TextStyle(color: Lux.muted, height: 1.6),
               ),
             ),

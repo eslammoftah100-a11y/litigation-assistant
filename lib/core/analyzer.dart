@@ -203,3 +203,44 @@ List<String> missingPlaceholders(CaseFile c) {
   }
   return found.toList();
 }
+
+/// بيانات حكم مستخرجة أوفلاين (للرأي في الحكم والطعن).
+class JudgmentGuess {
+  String? court, circuit, session, operative;
+  List<String> reasons = [];
+}
+
+JudgmentGuess guessJudgment(String raw) {
+  final t = toWesternDigits(raw);
+  final g = JudgmentGuess();
+  final circ = RegExp(r'(الدائرة[ \t]+[\u0621-\u064A]+(?:[ \t]+[\u0621-\u064A]+){0,3})').firstMatch(t);
+  if (circ != null) g.circuit = circ.group(1)!.trim();
+  final court = RegExp(r'محكمة[ \t]+(القضاء[ \t]+الإداري(?:[ \t]+ب[\u0621-\u064A]+)?|[\u0621-\u064A]+(?:[ \t]+[\u0621-\u064A]+){0,3})').firstMatch(t);
+  if (court != null) g.court = court.group(1)!.trim();
+  // جلسة الحكم: آخر «بجلسة» قبل المنطوق عادةً، وإلا أول جلسة
+  final sessions = RegExp(r'(?:بجلسة|بالجلسة\s+العلنية\s+المنعقدة|الجلسة\s+العلنية)[^\d]{0,40}?(\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{4})')
+      .allMatches(t)
+      .map((m) => m.group(1)!.replaceAll(' ', ''))
+      .toList();
+  if (sessions.isNotEmpty) g.session = sessions.first;
+  // المنطوق: ما بعد «فلهذه الأسباب» حتى آخر النص أو «سكرتير/رئيس المحكمة»
+  final op = RegExp(r'فل[ـ]*هذه\s+الأسباب\s*[:：]?\s*([\s\S]{10,1200}?)(?=\n\s*(?:سكرتير|رئيس\s+المحكمة|أمين\s+السر)|$)').firstMatch(t);
+  if (op != null) {
+    g.operative = op.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
+  } else {
+    final h = RegExp(r'((?:حكمت|قررت)\s+المحكمة[^\n]{5,600})').firstMatch(t);
+    if (h != null) g.operative = h.group(1)!.trim();
+  }
+  // الأسباب: الفقرات بعد «المحكمة» / «وحيث إن» حتى «فلهذه الأسباب»
+  final reasonsPart = RegExp(r'(?:بعد\s+الاطلاع[\s\S]*?)?((?:وحيث\s+إن|ومن\s+حيث\s+إن)[\s\S]*?)(?=فل[ـ]*هذه\s+الأسباب|$)').firstMatch(t);
+  if (reasonsPart != null) {
+    g.reasons = reasonsPart
+        .group(1)!
+        .split(RegExp(r'\n\s*\n|\n(?=\s*(?:وحيث|ومن\s+حيث))'))
+        .map((e) => e.replaceAll(RegExp(r'\s+'), ' ').trim())
+        .where((e) => e.split(' ').length >= 8)
+        .take(12)
+        .toList();
+  }
+  return g;
+}

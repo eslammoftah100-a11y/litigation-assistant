@@ -31,6 +31,9 @@ class Phrases {
   Phrases(Map<String, dynamic>? m) : _m = m ?? const {};
   final Map<String, dynamic> _m;
 
+  /// القيم المعدّلة من المستخدم (المحفوظة في ملف المكتبة).
+  Map<String, dynamic> get overrides => Map.of(_m);
+
   String _s(String k, String d) => (_m[k] is String && (_m[k] as String).trim().isNotEmpty) ? _m[k] : d;
   List<String> _l(String k, List<String> d) => _m[k] is List ? List<String>.from(_m[k]) : d;
 
@@ -58,6 +61,63 @@ class Phrases {
   String get pointConclusion => _s('pointConclusion',
       'وهدياً بما تقدم، يكون نعي الطاعن في هذا الشأن قد جاء مفتقراً إلى سنده الصحيح من الأوراق، الأمر الذي يتعين معه الالتفات عنه ورفضه، مع تأييد قرار لجنة الطعن فيما انتهى إليه في هذا الشأن .');
 
+  // عناوين المذكرات (العنوان المزخرف في صدر المذكرة، والعادي في ترويسة الصفحات التالية)
+  String title(MemoKind k) => _s('title_${k.name}', switch (k) {
+        MemoKind.petitionReply => 'مذكـــــرة بدفــــاع',
+        MemoKind.expertReply => 'مذكـــــرة بالرد على تقرير الخبير المودع في الدعوى',
+        MemoKind.judgmentOpinion => 'مذكـــــرة بالرأي في الحكم الصادر في الدعوى',
+        MemoKind.appeal => 'مذكـــــرة بالطعن على الحكم الصادر في الدعوى',
+      });
+  String plainTitle(MemoKind k) => _s('plainTitle_${k.name}', switch (k) {
+        MemoKind.petitionReply => 'مذكرة بدفاع',
+        MemoKind.expertReply => 'مذكرة بالرد على تقرير الخبير',
+        MemoKind.judgmentOpinion => 'مذكرة بالرأي في الحكم الصادر',
+        MemoKind.appeal => 'مذكرة بالطعن على الحكم الصادر',
+      });
+
+  // الرأي في الحكم والطعن
+  String get judgmentDataHeading => _s('judgmentDataHeading', 'بيانات الحكم');
+  String get judgmentDataLine => _s('judgmentDataLine',
+      'بجلسة {جلسة الحكم} أصدرت محكمة {محكمة الحكم} – {الدائرة} - حكمها في الدعوى رقم {رقم الدعوى} لسنة {سنة الدعوى} ق ، وجرى منطوقه على النحو الآتي :-');
+  String get judgmentReasonsHeading => _s('judgmentReasonsHeading', 'أسباب الحكم');
+  String get judgmentReasonsIntro =>
+      _s('judgmentReasonsIntro', 'وأقامت المحكمة قضاءها على سند من الأسباب الآتية :-');
+  String get judgmentOpinionHeading => _s('judgmentOpinionHeading', 'رأي المركز في الحكم والتعقيب عليه');
+  String get judgmentOpinionIntro => _s('judgmentOpinionIntro',
+      'وحيث إن الحكم المشار إليه قد خالف القانون وأخطأ في تطبيقه وتأويله ، وذلك على النحو الآتي :-');
+  List<String> get judgmentOpinionClosing => _l('judgmentOpinionClosing', const [
+        'ومن جماع ما تقدم يتضح أن الحكم المشار إليه قد جاء مخالفاً للقانون ومخطئاً في تطبيقه وتأويله ، الأمر الذي يتعين معه الطعن عليه .',
+      ]);
+  String get judgmentOpinionRequestsHeading => _s('judgmentOpinionRequestsHeading', 'الرأي :-');
+  String get judgmentOpinionRequestsIntro => _s('judgmentOpinionRequestsIntro', 'لذا نرى :-');
+  List<String> get judgmentOpinionRequests => _l('judgmentOpinionRequests', const [
+        'الطعن على الحكم الصادر في الدعوى المشار إليها خلال الميعاد القانوني .',
+        'طلب وقف تنفيذ الحكم بصفة مستعجلة لحين الفصل في موضوع الطعن .',
+      ]);
+
+  String get appealGroundsHeading => _s('appealGroundsHeading', 'الناحية الموضوعيـة');
+  String get appealFormalDefault => _s('appealFormalDefault',
+      'صدر الحكم المطعون فيه بجلسة {جلسة الحكم} ، والطعن مقام في الميعاد المقرر قانوناً ومستوفٍ لأوضاعه الشكلية المقررة ، ومن ثم يكون مقبولاً شكلاً .');
+  String get appealFactsLead => _s('appealFactsLead',
+      'أقام المطعون ضده الدعوى رقم {رقم الدعوى} لسنة {سنة الدعوى} ق أمام محكمة {محكمة الحكم} طعناً على قرار لجنة الطعن الضريبي – {اللجنة} - في الطعن رقم ( {رقم الطعن} ) لسنة {سنة الطعن} .');
+  String get appealGroundsIntro => _s('appealGroundsIntro',
+      'يُنعى على الحكم المطعون فيه مخالفة القانون والخطأ في تطبيقه وتأويله ، والفساد في الاستدلال ، والقصور في التسبيب ، وذلك على النحو الآتي :-');
+  String get appealGroundPrefix => _s('appealGroundPrefix', 'السبب');
+  List<String> get appealClosing => _l('appealClosing', const [
+        'ومن جماع ما تقدم يتضح أن الحكم المطعون فيه قد جاء مخالفاً للقانون ومخطئاً في تطبيقه وتأويله ، مما يتعين معه القضاء بإلغائه .',
+      ]);
+  String get appealRequestsHeading => _s('appealRequestsHeading', 'الطلبــــات');
+  String get appealRequestsIntro =>
+      _s('appealRequestsIntro', 'لذلك : نطلب إقامة الطعن على الحكم المشار إليه ، وطلب الحكم بالآتي :-');
+  List<String> get appealRequests => _l('appealRequests', const [
+        '# أولاً : بصفة مستعجلة :',
+        'وقف تنفيذ الحكم المطعون فيه لحين الفصل في موضوع الطعن .',
+        '# ثانياً : في الموضوع :',
+        'قبول الطعن شكلاً .',
+        'وفي الموضوع بإلغاء الحكم المطعون فيه ، والقضاء مجدداً برفض الدعوى وتأييد قرار لجنة الطعن .',
+        'إلزام المطعون ضده المصروفات ومقابل أتعاب المحاماة عن درجتي التقاضي .',
+      ]);
+
   // الرد على تقرير الخبير
   String get expertResultHeading => _s('expertResultHeading', 'النتيجة النهائية لتقرير الخبير المودع في الدعوى');
   String get expertResultIntro => _s('expertResultIntro',
@@ -79,7 +139,14 @@ String fillCase(String s, CaseFile c) => s
     .replaceAll('{رقم الطعن}', c.appealNo.isEmpty ? '{رقم الطعن}' : c.appealNo)
     .replaceAll('{سنة الطعن}', c.appealYear.isEmpty ? '{سنة الطعن}' : c.appealYear)
     .replaceAll('{الطاعن}', c.plaintiff.isEmpty ? '{الطاعن}' : c.plaintiff)
-    .replaceAll('{السنوات}', c.years.isEmpty ? '{السنوات}' : c.years);
+    .replaceAll('{السنوات}', c.years.isEmpty ? '{السنوات}' : c.years)
+    .replaceAll('{رقم الدعوى}', c.caseNo.isEmpty ? '{رقم الدعوى}' : c.caseNo)
+    .replaceAll('{سنة الدعوى}', c.caseYear.isEmpty ? '{سنة الدعوى}' : c.caseYear)
+    .replaceAll('{جلسة الحكم}', c.judgmentSession.isEmpty ? '{جلسة الحكم}' : c.judgmentSession)
+    .replaceAll('{محكمة الحكم}', (c.judgmentCourt.isEmpty ? c.court : c.judgmentCourt).isEmpty
+        ? '{محكمة الحكم}'
+        : (c.judgmentCourt.isEmpty ? c.court : c.judgmentCourt))
+    .replaceAll('{الدائرة}', c.judgmentCircuit.isEmpty ? '{الدائرة}' : c.judgmentCircuit);
 
 /// يحول «**نص**» إلى مقاطع إبراز، ويبرز تلقائياً مطلع الرد المعتاد.
 List<Seg> parseSegs(String raw, {bool autoLead = false}) {
@@ -103,8 +170,12 @@ ParaBlock _p(String proto, String text, {bool autoLead = false}) => ParaBlock(pr
 List<String> _paras(List<String> xs) => xs.where((x) => x.trim().isNotEmpty).toList();
 
 /// يبني كتل المذكرة وفق نوعها.
-List<Block> composeMemo(CaseFile c, Phrases ph) =>
-    c.kind == MemoKind.expertReply ? _expert(c, ph) : _petition(c, ph);
+List<Block> composeMemo(CaseFile c, Phrases ph) => switch (c.kind) {
+      MemoKind.petitionReply => _petition(c, ph),
+      MemoKind.expertReply => _expert(c, ph),
+      MemoKind.judgmentOpinion => _judgment(c, ph, appeal: false),
+      MemoKind.appeal => _appeal(c, ph),
+    };
 
 List<String> defaultFacts(CaseFile c, Phrases ph) => [fillCase(ph.factsOpening, c)];
 
@@ -193,6 +264,118 @@ List<Block> _expert(CaseFile c, Phrases ph) {
   return b;
 }
 
+void _addRequests(List<Block> b, List<String> reqs) {
+  for (final r in reqs) {
+    if (r.startsWith('#')) {
+      b.add(_p('REQ_GROUP', r.substring(1).trim()));
+    } else {
+      b.add(_p('REQ', r));
+    }
+  }
+}
+
+/// الرأي في الحكم والطعن عليه: هيكل الرد على تقرير الخبير مع بيانات الحكم ومنطوقه وأسبابه ثم التعقيب.
+List<Block> _judgment(CaseFile c, Phrases ph, {bool appeal = false}) {
+  final b = <Block>[];
+  b.add(_p('SECTION', ph.factsHeading));
+  for (final f in _paras(c.facts)) {
+    b.add(_p('BODY', fillCase(f, c)));
+  }
+  if (c.decisionTable != null && c.decisionTable!.rows.isNotEmpty) b.add(TableBlock(c.decisionTable!));
+  for (final f in _paras(c.decisionAfterTable)) {
+    b.add(_p('BODY', fillCase(f, c)));
+  }
+
+  b.add(_p('SUBSECTION', ph.judgmentDataHeading));
+  b.add(_p('BODY', fillCase(ph.judgmentDataLine, c)));
+  if (c.judgmentOperative.trim().isNotEmpty) b.add(_p('QUOTE', '" ${c.judgmentOperative.trim()} "'));
+  final reasons = _paras(c.judgmentReasons);
+  if (reasons.isNotEmpty) {
+    b.add(_p('SUBSECTION', ph.judgmentReasonsHeading));
+    b.add(_p('BODY', ph.judgmentReasonsIntro));
+    for (final r in reasons) {
+      b.add(_p('BULLET', fillCase(r, c)));
+    }
+  }
+
+  b.add(_p('SUBSECTION', appeal ? ph.appealGroundsHeading : ph.judgmentOpinionHeading));
+  b.add(_p('BODY', appeal ? ph.appealGroundsIntro : ph.judgmentOpinionIntro));
+  for (var i = 0; i < c.points.length; i++) {
+    final p = c.points[i];
+    final head = appeal
+        ? '${ph.appealGroundPrefix} ${_ordinalFem(i + 1)} : ${p.title}'
+        : '${ordinalAr(i + 1)} : ${p.title}';
+    b.add(_p('DEF_HEADING', head));
+    if (p.claim.trim().isNotEmpty) b.add(_p('RESPONSE', fillCase(p.claim, c)));
+    for (final r in _paras(p.response)) {
+      b.add(_p('RESPONSE', fillCase(r, c), autoLead: true));
+    }
+    if (p.conclusion.trim().isNotEmpty) b.add(_p('RESPONSE', fillCase(p.conclusion, c)));
+  }
+
+  final closing = _paras(c.closing).isEmpty ? (appeal ? ph.appealClosing : ph.judgmentOpinionClosing) : _paras(c.closing);
+  for (final s in closing) {
+    b.add(_p('CLOSING', fillCase(s, c)));
+  }
+  b.add(_p('REQ_SECTION', appeal ? ph.appealRequestsHeading : ph.judgmentOpinionRequestsHeading));
+  b.add(_p('REQ_INTRO', appeal ? ph.appealRequestsIntro : ph.judgmentOpinionRequestsIntro));
+  _addRequests(b, _paras(c.requests).isEmpty ? (appeal ? ph.appealRequests : ph.judgmentOpinionRequests) : _paras(c.requests));
+  return b;
+}
+
+/// مذكرة بالطعن على الحكم: الوقائع، الناحية الشكلية، الناحية الموضوعية (أسباب الطعن)، الطلبات.
+List<Block> _appeal(CaseFile c, Phrases ph) {
+  final b = <Block>[];
+  b.add(_p('SECTION', ph.factsHeading));
+  final facts = _paras(c.facts).isEmpty ? [ph.appealFactsLead] : _paras(c.facts);
+  for (final f in facts) {
+    b.add(_p('BODY', fillCase(f, c)));
+  }
+  if (c.decisionTable != null && c.decisionTable!.rows.isNotEmpty) b.add(TableBlock(c.decisionTable!));
+  for (final f in _paras(c.decisionAfterTable)) {
+    b.add(_p('BODY', fillCase(f, c)));
+  }
+  b.add(_p('BODY', fillCase(ph.judgmentDataLine, c)));
+  if (c.judgmentOperative.trim().isNotEmpty) b.add(_p('QUOTE', '" ${c.judgmentOperative.trim()} "'));
+  final reasons = _paras(c.judgmentReasons);
+  if (reasons.isNotEmpty) {
+    b.add(_p('BODY', ph.judgmentReasonsIntro));
+    for (final r in reasons) {
+      b.add(_p('BULLET', fillCase(r, c)));
+    }
+  }
+
+  b.add(_p('SECTION', ph.formalHeading));
+  b.add(_p('BODY', fillCase(c.formalSection.trim().isEmpty ? ph.appealFormalDefault : c.formalSection, c)));
+
+  b.add(_p('SECTION', ph.appealGroundsHeading));
+  b.add(_p('BODY', ph.appealGroundsIntro));
+  for (var i = 0; i < c.points.length; i++) {
+    final p = c.points[i];
+    b.add(_p('DEF_HEADING', '${ph.appealGroundPrefix} ${_ordinalFem(i + 1)} : ${p.title}'));
+    if (p.claim.trim().isNotEmpty) b.add(_p('RESPONSE', fillCase(p.claim, c)));
+    for (final r in _paras(p.response)) {
+      b.add(_p('RESPONSE', fillCase(r, c), autoLead: true));
+    }
+    if (p.conclusion.trim().isNotEmpty) b.add(_p('RESPONSE', fillCase(p.conclusion, c)));
+  }
+
+  for (final s in _paras(c.closing).isEmpty ? ph.appealClosing : _paras(c.closing)) {
+    b.add(_p('CLOSING', fillCase(s, c)));
+  }
+  b.add(_p('REQ_SECTION', ph.appealRequestsHeading));
+  b.add(_p('REQ_INTRO', ph.appealRequestsIntro));
+  _addRequests(b, _paras(c.requests).isEmpty ? ph.appealRequests : _paras(c.requests));
+  return b;
+}
+
+/// «الأول، الثاني …» لأسباب الطعن.
+String _ordinalFem(int n) {
+  const w = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر',
+    'الحادي عشر', 'الثاني عشر', 'الثالث عشر', 'الرابع عشر', 'الخامس عشر'];
+  return n >= 1 && n <= w.length ? w[n - 1] : '$n';
+}
+
 /// فحص آلي قبل الإخراج: رموز ناقصة، وتنوين خاطئ، ونقاط بلا رد.
 List<String> checkMemo(CaseFile c, List<Block> blocks) {
   final issues = <String>[];
@@ -200,10 +383,13 @@ List<String> checkMemo(CaseFile c, List<Block> blocks) {
   final missing = RegExp(r'\{[^}]{1,20}\}').allMatches(all).map((m) => m.group(0)!).toSet();
   if (missing.isNotEmpty) issues.add('بيانات ناقصة في النص: ${missing.join('، ')}');
   if (all.contains('ًا')) issues.add('يوجد تنوين فتح قبل الألف (ًا)؛ يُصحَّح تلقائياً إلى (اً).');
+  final unit = c.kind == MemoKind.appeal ? 'السبب' : 'الوجه';
   for (var i = 0; i < c.points.length; i++) {
-    if (_paras(c.points[i].response).isEmpty) issues.add('الوجه ${ordinalAr(i + 1)} بلا رد.');
+    if (_paras(c.points[i].response).isEmpty) issues.add('$unit ${ordinalAr(i + 1)} بلا ${c.kind.isJudgment ? 'تعقيب' : 'رد'}.');
   }
-  if (c.points.isEmpty) issues.add('لم تُضف أوجه نعي بعد.');
+  if (c.points.isEmpty) issues.add(c.kind == MemoKind.appeal ? 'لم تُضف أسباب الطعن بعد.' : 'لم تُضف أوجه بعد.');
+  if (c.kind.isJudgment && c.judgmentOperative.trim().isEmpty) issues.add('منطوق الحكم غير مدخل.');
+  if (c.kind.isJudgment && c.judgmentSession.trim().isEmpty) issues.add('تاريخ جلسة الحكم غير مدخل.');
   for (final f in [c.caseNo, c.caseYear, c.plaintiff]) {
     if (f.trim().isEmpty) {
       issues.add('بيانات الدعوى الأساسية ناقصة (الرقم أو السنة أو اسم الطاعن).');

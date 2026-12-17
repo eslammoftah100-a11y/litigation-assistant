@@ -14,7 +14,7 @@ import 'package:litigation_assistant/ui/case_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../test/core_test.dart' show samplePetition;
+import '../../test/core_test.dart' show samplePetition, sampleJudgment;
 
 Future<void> _font(String family, List<String> paths) async {
   final l = FontLoader(family);
@@ -66,6 +66,29 @@ void main() {
         if (p.claim.isEmpty) p.claim = p.source.split('\n').last;
       }
       app.saveCase(c);
+      final j = app.newCase(MemoKind.judgmentOpinion);
+      final g = guessJudgment(sampleJudgment);
+      j
+        ..caseNo = '1111'
+        ..caseYear = '27'
+        ..plaintiff = 'شركة النموذج التجريبي للتجارة'
+        ..years = '2019'
+        ..judgmentCourt = g.court ?? ''
+        ..judgmentCircuit = g.circuit ?? ''
+        ..judgmentSession = g.session ?? ''
+        ..judgmentOperative = g.operative ?? ''
+        ..judgmentReasons = g.reasons
+        ..sourceText = sampleJudgment
+        ..points = [
+          DisputePoint(
+              title: 'مخالفة الحكم للثابت بالأوراق بشأن الإيرادات التقديرية',
+              response: ['أقام الحكم قضاءه على انتظام الدفاتر، في حين أن الثابت من تقرير الفحص أن الشركة لم تقدم مستندات التكاليف.']),
+        ]
+        ..chat = [
+          ChatMsg(fromUser: true, text: 'ما أقوى سبب للطعن على هذا الحكم؟'),
+          ChatMsg(fromUser: false, text: 'أقوى الأسباب مخالفة الحكم للثابت بالأوراق، إذ اعتد بانتظام الدفاتر دون بحث مستندات التكاليف التي لم تقدمها الشركة أمام الفحص {يُستكمل من الأوراق}.'),
+        ];
+      app.saveCase(j);
     });
 
     Widget wrap(Widget home) => RepaintBoundary(
@@ -84,11 +107,17 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     await t.pump(const Duration(seconds: 1));
 
-    final id = app.cases.first.id;
-    for (var s = 0; s < 5; s++) {
+    final id = app.cases.firstWhere((x) => x.kind == MemoKind.petitionReply).id;
+    for (var s = 0; s < 6; s++) {
       await t.pumpWidget(wrap(CaseScreen(key: ValueKey('c$s'), caseId: id, initialStep: s)));
       await t.pump(const Duration(milliseconds: 400));
       await _shot(t, 'case_$s');
+    }
+    final jid = app.cases.firstWhere((x) => x.kind == MemoKind.judgmentOpinion).id;
+    for (final s in [0, 2, 4, 5]) {
+      await t.pumpWidget(wrap(CaseScreen(key: ValueKey('j$s'), caseId: jid, initialStep: s)));
+      await t.pump(const Duration(milliseconds: 400));
+      await _shot(t, 'judgment_$s');
     }
   });
 }
